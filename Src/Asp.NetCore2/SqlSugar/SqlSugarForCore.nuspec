@@ -20,7 +20,7 @@
         <dependency id="Microsoft.Data.Sqlite" version="10.0.11" />
         <dependency id="System.Reflection.Emit.Lightweight" version="4.3.0" />
         <dependency id="MySqlConnector" version="2.6.2" />
-        <dependency id="Oracle.ManagedDataAccess.Core" version="23.8.0" />
+        <dependency id="Oracle.ManagedDataAccess.Core" version="23.26.401" />
         <dependency id="Npgsql" version="5.0.18" />
 	    <dependency id="SqlSugarCore.Dm" version="8.8.1" />
 	    <dependency id="SqlSugarCore.Kdbndp" version="9.3.8.413" />
