@@ -84,7 +84,9 @@ namespace SqlSugar
         {
             SqlSugarProvider result = null;
             var key = GetKey(); ;
-            StackTrace st = new StackTrace(true);
+            // 仅按方法元数据判断 async / IJob（IsAnyAsyncMethod、ReflectedType），从不读文件名/行号，
+            // fNeedFileInfo:true 会白白触发每一帧的 PDB 解析（Linux 上要拿运行时符号锁，代价极大）
+            StackTrace st = new StackTrace(false);
             var methods = st.GetFrames();
             var isAsync = UtilMethods.IsAnyAsyncMethod(methods);
             if (isAsync)
@@ -106,7 +108,7 @@ namespace SqlSugar
             var key= "SqlSugarProviderScope_" + conn.CurrentConnectionConfig.ConfigId;
             if (frames == null)
             {
-                frames = new StackTrace(true).GetFrames();
+                frames = new StackTrace(false).GetFrames();//同上：IJob 判定只用 GetMethod().ReflectedType
             }
             if (frames.Length >= 0)
             {
