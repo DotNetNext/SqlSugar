@@ -525,6 +525,10 @@ namespace SqlSugar
                     }
                     this.CurrentConnectionConfig.MoreSettings.DatabaseModel = DbType.Vastbase;
                     break;
+                case DbType.VastbaseV5:
+                    Check.Exception(SugarCompatible.IsFramework, "VastbaseV5 only support .net core");
+                    InstanceFactory.CustomDllName = "SqlSugar.VastbaseV5Core";
+                    break;
                 case DbType.OceanBase:
                     config.DbType = DbType.MySql;
                     if (this.CurrentConnectionConfig.MoreSettings == null)

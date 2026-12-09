@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<package >
+  <metadata>
+    <id>SqlSugar.VastbaseV5Core</id>
+    <version>5.1.4.221</version>
+    <authors>sunkaixuan</authors>
+    <owners>果糖大数据</owners>
+    <licenseUrl>http://www.apache.org/licenses/LICENSE-2.0.html</licenseUrl>
+    <projectUrl>https://github.com/sunkaixuan/SqlSugar</projectUrl>
+    <iconUrl>https://secure.gravatar.com/avatar/a82c03402497b2e58fd65038a3699b30</iconUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <description> SqlSugar操作 Vastbase V5（含 Babelfish T-SQL 兼容模式） DEMO用例： https://github.com/DotNetNext/SqlSugar </description>
+    <copyright>Copyright 2016</copyright>
+    <tags>Vastbase VastbaseV5 openGauss Babelfish 海量数据</tags>
+    <dependencies>
+      <group targetFramework="net6.0">
+        <dependency id="SqlSugarCore" version="5.1.4.221" />
+        <dependency id="Vastbase" version="8.0.8-5.0.2" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="bin\Debug\net6.0\SqlSugar.VastbaseV5Core.dll" target="lib\net6.0"></file>
+  </files>
+</package>

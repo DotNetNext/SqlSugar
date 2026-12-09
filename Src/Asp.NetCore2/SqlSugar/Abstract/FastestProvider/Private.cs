@@ -13,6 +13,14 @@ namespace SqlSugar
     {
         private IFastBuilder GetBuider()
         {
+            var builder = GetBuiderCore();
+            // 与 SqlBuilder 同形：为已知 Provider 创建的 FastBuilder 应携带其 Context——ToDdateTable 在调用方赋值 Context 之前
+            // 即读取 DbFastestProperties，按连接计算该属性的 provider 需要它；对现有数据库仅是同一赋值提前。
+            builder.Context = this.context;
+            return builder;
+        }
+        private IFastBuilder GetBuiderCore()
+        {
             var className = string.Empty;
             switch (this.context.CurrentConnectionConfig.DbType)
             {
@@ -65,6 +73,9 @@ namespace SqlSugar
             var reslut = InstanceFactory.CreateInstance<IFastBuilder>(className);
             reslut.CharacterSet = this.CharacterSet;
             reslut.FastEntityInfo = this.entityInfo;
+            reslut.Context = this.context; // 外置 provider 的 DbFastestProperties 可能按连接计算，须先挂 Context
+            if (reslut.DbFastestProperties != null) // 与 SqlServer/Dm 分支同形：外置 provider 同样需要 OffIdentity
+                reslut.DbFastestProperties.IsOffIdentity = this.IsOffIdentity;
             return reslut;
         }
         private DataTable ToDdateTable(List<T> datas)
