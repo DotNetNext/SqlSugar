@@ -19,7 +19,7 @@ SonnetDB 是 SqlSugar 的一个数据库提供程序。适配层实现连接、�
 | `Abstract/CodeFirstProvider/CodeFirstProvider.cs` | 提供受保护的主键约束名钩子，由 SonnetDB 使用真实约束目录名。 |
 | `Abstract/DbFirstProvider/DbFirstProvider.cs` | 提供受保护的默认值类型转换钩子，由 SonnetDB 处理原生类型。 |
 | `Abstract/FastestProvider/Private.cs` | 仅向 SonnetDB FastBuilder 转发已有的 `IsOffIdentity`、`BatchSize` 和 `IsIgnoreInsertError`。 |
-| `Abstract/InsertableProvider/InsertableHelper.cs` | 仅对 PostgreSQL 与 SonnetDB 使用已有的主键类型转换，保留其他 provider 的原有条件。 |
+| `Abstract/InsertableProvider/InsertableHelper.cs` | 在差异日志查询中为 SonnetDB 绑定实际主键类型。 |
 | `Utilities/UtilMethods.cs` | 补齐 `TimeOnly` 与 `TimeSpan` 的既有读回转换路径。 |
 
 这些改动没有新增 SqlSugar 公共接口，也没有修改其他 provider 的 SQL 生成、事务、分页、表达式或执行流程。
@@ -36,6 +36,8 @@ SonnetDB 是 SqlSugar 的一个数据库提供程序。适配层实现连接、�
 
 命令计数、影响行数、读回值、部分列、自增键、复合键、`OffIdentity`、`BatchSize`、重复键忽略和事务回滚均由 `SonnetDBTest` 覆盖。批内循环只用于构造 SQL 和参数，每批只执行一次数据库命令。
 
+批量失败时的连接关闭、调用方事务和客户端设置由 SqlSugar 共享的 `FastestProvider` 管理。相关审查意见仍待上游处理。
+
 ## 完整性检查
 
 公开 `SonnetDB 5.2.0` 包上的 `--check-capabilities` 通过以下合同。
@@ -51,13 +53,12 @@ SonnetDB 是 SqlSugar 的一个数据库提供程序。适配层实现连接、�
 - 子查询 `Take(n)` 限制值保真
 - 默认值插入、自增回写和批量默认值插入
 - DATETIME2 DbFirst 反向映射
-- staging 失败后的客户端设置恢复和调用方事务保留
 
 同一套公开包回归还通过维护接口、同步和异步自增键、分页、窗口、JSON、日期、字符串、复合键、关联更新、删除、DbFirst 模型编译和集合 DML 回滚。
 
 ## 三协议消费者证据
 
-SonnetDB 5.0.0 发布审计记录了 provider source `18f9df7ede7b575b6caba5f46bcc070a4da95784` 的三协议结果。2026-12-10 的 5.2.0 复核使用公开 NuGet 嵌入式入口，三协议消费者复验未在本轮执行。适配修复同时覆盖 SqlSugar 共享批量生命周期和 SonnetDB provider 的 SQL 生成。
+SonnetDB 5.0.0 发布审计记录了 provider source `18f9df7ede7b575b6caba5f46bcc070a4da95784` 的三协议结果。2026-12-10 的 5.2.0 复核使用公开 NuGet 嵌入式入口，三协议消费者复验未在本轮执行。适配修复集中在 SonnetDB provider 的 SQL 生成、类型映射和公开包依赖。
 
 | 协议 | 结果 |
 | --- | --- |

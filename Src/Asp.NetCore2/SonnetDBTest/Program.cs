@@ -161,61 +161,6 @@ try
         Assert(identities.Count == 2 && identities.All(id => id > 0), "默认值批量自增回写错误");
     });
 
-    Check("批量失败保留调用方事务和客户端设置", () =>
-    {
-        var originalAutoClose = db.CurrentConnectionConfig.IsAutoCloseConnection;
-        var originalMasterSlave = db.Ado.IsDisableMasterSlaveSeparation;
-        db.Ado.BeginTran();
-        try
-        {
-            var invalid = new DataTable();
-            invalid.Columns.Add("Id", typeof(int));
-            invalid.Columns.Add("Missing", typeof(int));
-            invalid.Rows.Add(1, 2);
-            var failed = false;
-            try
-            {
-                db.Fastest<BulkRecord>().AS("fast_records").BulkUpdate(invalid, ["Id"], ["Missing"]);
-            }
-            catch (Exception)
-            {
-                failed = true;
-            }
-            Assert(failed, "无效批量更新应失败");
-            Assert(db.Ado.Transaction != null, "调用方事务不应被批量失败关闭");
-            Assert(db.CurrentConnectionConfig.IsAutoCloseConnection == originalAutoClose
-                && db.Ado.IsDisableMasterSlaveSeparation == originalMasterSlave,
-                "批量失败没有恢复客户端设置");
-        }
-        finally
-        {
-            db.Ado.RollbackTran();
-        }
-
-        db.Ado.BeginTran();
-        try
-        {
-            var failed = false;
-            try
-            {
-                db.Fastest<BulkRecord>().AS("fast_records").BulkMerge(
-                    [new BulkRecord { Id = 1, Name = "invalid" }], ["Id"], ["Missing"]);
-            }
-            catch (Exception)
-            {
-                failed = true;
-            }
-            Assert(failed && db.Ado.Transaction != null, "批量合并失败破坏了调用方事务");
-            Assert(db.CurrentConnectionConfig.IsAutoCloseConnection == originalAutoClose
-                && db.Ado.IsDisableMasterSlaveSeparation == originalMasterSlave,
-                "批量合并失败没有恢复客户端设置");
-        }
-        finally
-        {
-            db.Ado.RollbackTran();
-        }
-    });
-
     Check("分页、字符串、类型转换与集合查询", () =>
     {
         var page = db.Queryable<BulkRecord>().OrderBy(it => it.Id).Skip(20).Take(10).ToList();

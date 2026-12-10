@@ -575,8 +575,19 @@ namespace SqlSugar
             {
                 var fieldName = GetIdentityKeys().Last();
 
-                if (this.Context.CurrentConnectionConfig.DbType == DbType.PostgreSQL ||
-                    this.Context.CurrentConnectionConfig.DbType == DbType.SonnetDB)
+                if (this.Context.CurrentConnectionConfig.DbType == DbType.PostgreSQL)
+                {
+                    var fieldObjectType = this.EntityInfo.Columns.FirstOrDefault(x => x.DbColumnName == fieldName)
+                        .PropertyInfo.PropertyType;
+                    cons.Add(new ConditionalModel()
+                    {
+                        ConditionalType = ConditionalType.Equal,
+                        FieldName = fieldName,
+                        FieldValue = identity.ToString(),
+                        FieldValueConvertFunc = it => UtilMethods.ChangeType2(it, fieldObjectType)
+                    });
+                }
+                else if (this.Context.CurrentConnectionConfig.DbType == DbType.SonnetDB)
                 {
                     var fieldObjectType = this.EntityInfo.Columns.FirstOrDefault(x =>
                         string.Equals(x.DbColumnName, fieldName, StringComparison.OrdinalIgnoreCase))?.PropertyInfo?.PropertyType;
@@ -593,9 +604,7 @@ namespace SqlSugar
                     cons.Add(identityCondition);
                 }
                 else
-                {
                     cons.Add(new ConditionalModel() { ConditionalType = ConditionalType.Equal, FieldName = fieldName, FieldValue = identity.ToString() });
-                }
             }
             else
             {
