@@ -35,6 +35,11 @@ public static class MetadataChecks
         Ensure(generated.Contains("[SugarColumn(IsJson=true)]", StringComparison.Ordinal),
             "DbFirst must preserve the JSON attribute when metadata uses upper case type names.");
         CompileAndCheckDefaults(generated);
+
+        db.Ado.ExecuteCommand("CREATE TABLE metadata_datetime2 (Id INT, At DATETIME2 NOT NULL, PRIMARY KEY(Id))");
+        var precise = db.DbFirst.Where("metadata_datetime2").ToClassStringList("MetadataDateTime2").Single().Value;
+        Ensure(precise.Contains("DateTime At", StringComparison.Ordinal),
+            "DbFirst must map DATETIME2 metadata to DateTime.");
     }
 
     private static void CompileAndCheckDefaults(string generated)

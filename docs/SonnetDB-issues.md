@@ -1,6 +1,6 @@
 # SonnetDB 所需数据库能力
 
-本页按 SqlSugar PR #1457 的公开入口重新核对，验证基线为公开 `SonnetDB 5.0.0`。SonnetDB 侧能力已经完成或明确标记产品边界，适配层只接入已有 SqlSugar 接口。
+本页按 SqlSugar PR #1457 的公开入口重新核对，当前验证基线为公开 `SonnetDB 5.2.0`。SonnetDB 侧能力已经完成或明确标记产品边界，适配层只接入已有 SqlSugar 接口。本轮没有发现需要新增 SonnetDB issue 的数据库能力缺口。
 
 ## 状态矩阵
 
@@ -26,7 +26,7 @@
 ## 证据入口
 
 - [SonnetDB 与 SqlSugar 适配说明](SonnetDB-compatibility.md)
-- [SonnetDB 5.0.0 公共发布审计](https://github.com/IoTSharp/SonnetDB/blob/main/docs/audits/release-5.0-20261104-public-acceptance.json)
+- [SonnetDB 5.0.0 公共发布审计](https://github.com/IoTSharp/SonnetDB/blob/main/docs/audits/release-5.0-20261104-public-acceptance.json)（历史三协议证据）
 - [Fastest 消费者回归](https://github.com/IoTSharp/SonnetDB/blob/main/docs/audits/issue245-fastest-consumer-20261019.md)
 - [存储过程消费者回归](https://github.com/IoTSharp/SonnetDB/blob/main/docs/audits/issue247-consumer-20261019.md)
 - [锁定读实现回归](https://github.com/IoTSharp/SonnetDB/blob/main/docs/audits/issue-248-implementation-20261016.md)

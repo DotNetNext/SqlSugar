@@ -8,6 +8,7 @@ namespace SqlSugar.SonnetDB
 {
     public class SonnetDBExpressionContext : ExpressionContext, ILambdaExpressions
     {
+        public override ExpressionContextCase Case { get; set; } = new ExpressionContextCase();
         public SqlSugarProvider Context { get; set; }
 
         public SonnetDBExpressionContext()
@@ -15,7 +16,16 @@ namespace SqlSugar.SonnetDB
             DbMehtods = new SonnetDBMethod();
         }
 
-        public override string GetLimit() => " LIMIT 1 OFFSET 0 ";
+        public override string GetLimit()
+        {
+            var limit = Case?.Num ?? 1;
+            if (Case != null)
+            {
+                Case.Num = 1;
+                Case.HasWhere = false;
+            }
+            return $" LIMIT {limit} OFFSET 0 ";
+        }
         public override string SqlTranslationLeft => "\"";
         public override string SqlTranslationRight => "\"";
         public override string GetTranslationText(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";

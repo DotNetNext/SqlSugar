@@ -43,6 +43,7 @@ try
         Assert(db.DbMaintenance.IsAnyTable("bulk_records", false), "表元数据缺失");
         Assert(db.DbMaintenance.GetColumnInfosByTableName("bulk_records", false).Count == 4, "列元数据缺失");
         db.Ado.ExecuteCommand("CREATE TABLE identity_records (Id INT AUTO_INCREMENT NOT NULL, Name STRING NOT NULL, PRIMARY KEY (Id))");
+        db.Ado.ExecuteCommand("CREATE TABLE default_records (Id INT AUTO_INCREMENT NOT NULL, Name STRING DEFAULT 'default', PRIMARY KEY (Id))");
     });
 
     Check("同步与异步自增键回写", () =>
@@ -142,6 +143,77 @@ try
         Assert(CountCommands("INSERT") == 3, "BatchSize 未传递");
         Assert(db.Fastest<BulkRecord>().AS("fast_records").IgnoreInsertError().BulkCopy(batch) == 0,
             "重复键忽略影响行数错误");
+    });
+
+    Check("默认值插入与自增回写", () =>
+    {
+        var record = new DefaultRecord();
+        Assert(db.Insertable(record).IgnoreColumns(nameof(DefaultRecord.Name)).ExecuteCommandIdentityIntoEntity()
+            && record.Id > 0, "默认值插入没有返回自增键");
+        Assert(db.Queryable<DefaultRecord>().InSingle(record.Id).Name == "default", "默认值没有由数据库求值");
+        var batch = new[] { new DefaultRecord(), new DefaultRecord() };
+        statements.Clear();
+        var inserted = db.Insertable(batch).IgnoreColumns(nameof(DefaultRecord.Name)).ExecuteCommand();
+        Assert(inserted == 2, "默认值批量插入影响行数错误: " + inserted + "; SQL=" + string.Join(" | ", statements));
+        Assert(db.Ado.GetInt("SELECT COUNT(*) FROM default_records") == 3, "默认值批量插入行数错误");
+        var identities = db.Insertable(new[] { new DefaultRecord(), new DefaultRecord() })
+            .IgnoreColumns(nameof(DefaultRecord.Name)).ExecuteReturnPkList<int>();
+        Assert(identities.Count == 2 && identities.All(id => id > 0), "默认值批量自增回写错误");
+    });
+
+    Check("批量失败保留调用方事务和客户端设置", () =>
+    {
+        var originalAutoClose = db.CurrentConnectionConfig.IsAutoCloseConnection;
+        var originalMasterSlave = db.Ado.IsDisableMasterSlaveSeparation;
+        db.Ado.BeginTran();
+        try
+        {
+            var invalid = new DataTable();
+            invalid.Columns.Add("Id", typeof(int));
+            invalid.Columns.Add("Missing", typeof(int));
+            invalid.Rows.Add(1, 2);
+            var failed = false;
+            try
+            {
+                db.Fastest<BulkRecord>().AS("fast_records").BulkUpdate(invalid, ["Id"], ["Missing"]);
+            }
+            catch (Exception)
+            {
+                failed = true;
+            }
+            Assert(failed, "无效批量更新应失败");
+            Assert(db.Ado.Transaction != null, "调用方事务不应被批量失败关闭");
+            Assert(db.CurrentConnectionConfig.IsAutoCloseConnection == originalAutoClose
+                && db.Ado.IsDisableMasterSlaveSeparation == originalMasterSlave,
+                "批量失败没有恢复客户端设置");
+        }
+        finally
+        {
+            db.Ado.RollbackTran();
+        }
+
+        db.Ado.BeginTran();
+        try
+        {
+            var failed = false;
+            try
+            {
+                db.Fastest<BulkRecord>().AS("fast_records").BulkMerge(
+                    [new BulkRecord { Id = 1, Name = "invalid" }], ["Id"], ["Missing"]);
+            }
+            catch (Exception)
+            {
+                failed = true;
+            }
+            Assert(failed && db.Ado.Transaction != null, "批量合并失败破坏了调用方事务");
+            Assert(db.CurrentConnectionConfig.IsAutoCloseConnection == originalAutoClose
+                && db.Ado.IsDisableMasterSlaveSeparation == originalMasterSlave,
+                "批量合并失败没有恢复客户端设置");
+        }
+        finally
+        {
+            db.Ado.RollbackTran();
+        }
     });
 
     Check("分页、字符串、类型转换与集合查询", () =>
@@ -283,6 +355,14 @@ public class IdentityRecord
     [SugarColumn(IsPrimaryKey = true, IsIdentity = true)]
     public int Id { get; set; }
     public string Name { get; set; } = "";
+}
+
+[SugarTable("default_records")]
+public class DefaultRecord
+{
+    [SugarColumn(IsPrimaryKey = true, IsIdentity = true)]
+    public int Id { get; set; }
+    public string? Name { get; set; }
 }
 
 [SugarTable("codefirst_records")]

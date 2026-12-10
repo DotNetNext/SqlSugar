@@ -265,15 +265,17 @@ namespace SqlSugar
 
         private async Task<int> _BulkMerge(List<T> datas, string[] updateColumns, string[] whereColumns)
         {
+            var hadCallerTransaction = this.context.Ado.Transaction != null;
+            var isAuto = this.context.CurrentConnectionConfig.IsAutoCloseConnection;
+            var old = this.context.Ado.IsDisableMasterSlaveSeparation;
+            var settingsRestored = false;
             try
             {
                 Begin(datas, false, true);
                 Check.Exception(updateColumns == null || updateColumns.Count() == 0, "set columns count=0");
                 Check.Exception(whereColumns == null || whereColumns.Count() == 0, "where columns count=0 or need primary key");
              
-                var isAuto = this.context.CurrentConnectionConfig.IsAutoCloseConnection;
                 this.context.CurrentConnectionConfig.IsAutoCloseConnection = false;
-                var old = this.context.Ado.IsDisableMasterSlaveSeparation;
                 this.context.Ado.IsDisableMasterSlaveSeparation = true;
                 DataTable dt = ToDdateTable(datas);
                 IFastBuilder buider = GetBuider();
@@ -294,12 +296,22 @@ namespace SqlSugar
                 buider.CloseDb();
                 End(datas, false, true);
                 this.context.Ado.IsDisableMasterSlaveSeparation = old;
+                settingsRestored = true;
                 return result;
             }
             catch (Exception)
             {
-                this.context.Close();
+                if (!hadCallerTransaction)
+                    this.context.Close();
                 throw;
+            }
+            finally
+            {
+                if (!settingsRestored)
+                {
+                    this.context.CurrentConnectionConfig.IsAutoCloseConnection = isAuto;
+                    this.context.Ado.IsDisableMasterSlaveSeparation = old;
+                }
             }
         }
         #endregion
@@ -376,6 +388,7 @@ namespace SqlSugar
 
         private async Task<int> _BulkUpdate(List<T> datas, string[] whereColumns, string[] updateColumns)
         {
+            var hadCallerTransaction = this.context.Ado.Transaction != null;
             var isAuto = this.context.CurrentConnectionConfig.IsAutoCloseConnection;
             var isAutoOk = false;
             var old = this.context.Ado.IsDisableMasterSlaveSeparation;
@@ -409,7 +422,8 @@ namespace SqlSugar
             }
             catch (Exception)
             {
-                this.context.Close();
+                if (!hadCallerTransaction)
+                    this.context.Close();
                 throw;
             }
             finally 
@@ -459,6 +473,7 @@ namespace SqlSugar
 
         private async Task<int> _BulkUpdate(string tableName,DataTable dataTable, string[] whereColumns, string[] updateColumns)
         {
+            var hadCallerTransaction = this.context.Ado.Transaction != null;
             var datas = new string[dataTable.Rows.Count].ToList();
             Begin(datas, false);
             Check.Exception(whereColumns == null || whereColumns.Count() == 0, "where columns count=0 or need primary key");
@@ -467,32 +482,43 @@ namespace SqlSugar
             this.context.CurrentConnectionConfig.IsAutoCloseConnection = false;
             var old = this.context.Ado.IsDisableMasterSlaveSeparation;
             this.context.Ado.IsDisableMasterSlaveSeparation = true;
-            dataTable.TableName = this.queryable.SqlBuilder.GetTranslationTableName(tableName);
-            DataTable dt = GetCopyWriteDataTableUpdate(dataTable);
-            IFastBuilder buider = GetBuider();
-            if (dt.Columns.Count != dataTable.Columns.Count)
+            try
             {
-                ActionIgnoreColums(whereColumns, updateColumns, dt, buider.IsActionUpdateColumns);
+                dataTable.TableName = this.queryable.SqlBuilder.GetTranslationTableName(tableName);
+                DataTable dt = GetCopyWriteDataTableUpdate(dataTable);
+                IFastBuilder buider = GetBuider();
+                if (dt.Columns.Count != dataTable.Columns.Count)
+                {
+                    ActionIgnoreColums(whereColumns, updateColumns, dt, buider.IsActionUpdateColumns);
+                }
+                buider.Context = context;
+                if (buider.DbFastestProperties == null)
+                {
+                    buider.DbFastestProperties = new DbFastestProperties();
+                }
+                buider.DbFastestProperties.WhereColumns = whereColumns;
+                await buider.CreateTempAsync<object>(dt);
+                await buider.ExecuteBulkCopyAsync(dt);
+                var result = await buider.UpdateByTempAsync(GetTableName(), dt.TableName, updateColumns, whereColumns);
+                if (this.context.CurrentConnectionConfig.DbType != DbType.Sqlite)
+                {
+                    this.context.DbMaintenance.DropTable(dt.TableName);
+                }
+                buider.CloseDb();
+                End(datas, false);
+                return result;
             }
-            buider.Context = context;
-            if (buider.DbFastestProperties == null)
+            catch
             {
-                buider.DbFastestProperties = new DbFastestProperties();
+                if (!hadCallerTransaction)
+                    this.context.Close();
+                throw;
             }
-            buider.DbFastestProperties.WhereColumns = whereColumns;
-            await buider.CreateTempAsync<object>(dt);
-            await buider.ExecuteBulkCopyAsync(dt);
-            //var queryTemp = this.context.Queryable<T>().AS(dt.TableName).ToList();//test
-            var result = await buider.UpdateByTempAsync(GetTableName(), dt.TableName, updateColumns, whereColumns);
-            if (this.context.CurrentConnectionConfig.DbType != DbType.Sqlite)
+            finally
             {
-                this.context.DbMaintenance.DropTable(dt.TableName);
+                this.context.CurrentConnectionConfig.IsAutoCloseConnection = isAuto;
+                this.context.Ado.IsDisableMasterSlaveSeparation = old;
             }
-            this.context.CurrentConnectionConfig.IsAutoCloseConnection = isAuto;
-            buider.CloseDb();
-            this.context.Ado.IsDisableMasterSlaveSeparation = old;
-         End(datas, false);
-            return result;
         }
         private async Task<int> _BulkCopy(List<T> datas)
         {

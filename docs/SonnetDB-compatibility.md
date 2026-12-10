@@ -1,6 +1,6 @@
 # SonnetDB 与 SqlSugar 适配
 
-验证日期为 2026-11-21。适配依赖公开 NuGet `SonnetDB 5.0.0`，目标框架为 `net10.0`。本次使用公开包重新执行 `SonnetDBTest --check-capabilities`，并核对 2026-11-04 的 SonnetDB 5.0.0 发布审计。候选包、公开包、上游合入和真实部署仍分别记录。
+验证日期为 2026-12-10。适配依赖公开 NuGet `SonnetDB 5.2.0`，目标框架为 `net10.0`。本次使用公开包重新执行 `SonnetDBTest --check-capabilities`，并保留 5.0.0 三协议审计作为历史证据。候选包、公开包、上游合入和真实部署仍分别记录。
 
 ## 适配原则
 
@@ -38,7 +38,7 @@ SonnetDB 是 SqlSugar 的一个数据库提供程序。适配层实现连接、�
 
 ## 完整性检查
 
-公开 `SonnetDB 5.0.0` 包上的 `--check-capabilities` 通过以下合同。
+公开 `SonnetDB 5.2.0` 包上的 `--check-capabilities` 通过以下合同。
 
 - 基类 CodeFirst 的事务 DDL
 - ADO 多语句与 `NextResult`
@@ -48,12 +48,16 @@ SonnetDB 是 SqlSugar 的一个数据库提供程序。适配层实现连接、�
 - 显式 `DATETIME2` 的 100ns 参数
 - 旧 `DATETIME` 对亚毫秒参数的明确拒绝
 - `ALTER DECIMAL(p,s)` 精度元数据
+- 子查询 `Take(n)` 限制值保真
+- 默认值插入、自增回写和批量默认值插入
+- DATETIME2 DbFirst 反向映射
+- staging 失败后的客户端设置恢复和调用方事务保留
 
 同一套公开包回归还通过维护接口、同步和异步自增键、分页、窗口、JSON、日期、字符串、复合键、关联更新、删除、DbFirst 模型编译和集合 DML 回滚。
 
 ## 三协议消费者证据
 
-SonnetDB 5.0.0 发布审计记录了 provider source `18f9df7ede7b575b6caba5f46bcc070a4da95784` 的三协议结果。本次后续提交只收窄通用接缝的适用范围，未改变 SonnetDB provider 的 SQL 或执行路径。
+SonnetDB 5.0.0 发布审计记录了 provider source `18f9df7ede7b575b6caba5f46bcc070a4da95784` 的三协议结果。2026-12-10 的 5.2.0 复核使用公开 NuGet 嵌入式入口，三协议消费者复验未在本轮执行。适配修复同时覆盖 SqlSugar 共享批量生命周期和 SonnetDB provider 的 SQL 生成。
 
 | 协议 | 结果 |
 | --- | --- |
@@ -61,7 +65,7 @@ SonnetDB 5.0.0 发布审计记录了 provider source `18f9df7ede7b575b6caba5f46b
 | REST | 93/93 PASS |
 | HTTP/2 Frame | 93/93 PASS |
 
-审计文件为 [release-5.0-20261104-public-acceptance.json](https://github.com/IoTSharp/SonnetDB/blob/main/docs/audits/release-5.0-20261104-public-acceptance.json)。公开包的 `SonnetDB.Core`、`SonnetDB.Data` 和 `SonnetDB.Protocol` 均来自 SonnetDB 5.0.0 正式发布物。
+审计文件为 [release-5.0-20261104-public-acceptance.json](https://github.com/IoTSharp/SonnetDB/blob/main/docs/audits/release-5.0-20261104-public-acceptance.json)。该文件只证明 5.0.0 的三协议结果，不替代本轮 5.2.0 包回归。
 
 ## 交付边界
 

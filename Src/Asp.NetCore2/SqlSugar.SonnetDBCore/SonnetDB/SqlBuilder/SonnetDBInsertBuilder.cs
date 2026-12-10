@@ -7,6 +7,8 @@ namespace SqlSugar.SonnetDB
 {
     public class SonnetDBInsertBuilder : InsertBuilder
     {
+        public int DefaultValueRowCount { get; set; }
+
         public override string SqlTemplate => "INSERT INTO {0} ({1}) VALUES ({2})" + (IsReturnIdentity ? " RETURNING $PrimaryKey" : "");
         public override Func<string, string, string> ConvertInsertReturnIdFunc { get; set; } =
             (name, sql) => sql.Trim().TrimEnd(';') + " RETURNING " + name;
@@ -19,6 +21,26 @@ namespace SqlSugar.SonnetDB
             }
 
             var rows = DbColumnInfoList.GroupBy(column => column.TableId).ToList();
+            if (rows.Count == 0 || rows.All(row => row.Count() == 0))
+            {
+                var rowCount = Math.Max(DefaultValueRowCount, rows.Count);
+                if (rowCount > 1)
+                {
+                    var defaultColumn = EntityInfo?.Columns.FirstOrDefault(column => !column.IsIdentity && !column.IsIgnore);
+                    if (defaultColumn != null)
+                    {
+                        var columnName = Builder.GetTranslationColumnName(defaultColumn.DbColumnName);
+                        var values = string.Join(",", Enumerable.Repeat("(DEFAULT)", rowCount));
+                        var batch = "INSERT INTO " + GetTableNameString + " (" + columnName + ") VALUES " + values;
+                        return IsReturnIdentity ? batch + " RETURNING $PrimaryKey" : batch;
+                    }
+                }
+                var statement = "INSERT INTO " + GetTableNameString + " DEFAULT VALUES";
+                if (IsReturnIdentity) statement += " RETURNING $PrimaryKey";
+                return rowCount <= 1
+                    ? statement
+                    : string.Join(";", Enumerable.Repeat(statement, rowCount));
+            }
             var columns = string.Join(",", rows.First().Select(column => Builder.GetTranslationColumnName(column.DbColumnName)));
             if (rows.Count == 1)
             {

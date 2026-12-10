@@ -1,6 +1,6 @@
 # SonnetDB 验证
 
-依赖公开 SonnetDB 5.0.0，使用 .NET 10。本次验证使用 NuGet 正式包，包内程序集来源为 SonnetDB 5.0.0 公共发布审计记录的 `84433f9edcceb84605520ebecc4b2879e3c4aa79`；上游 PR 合并和后续 SqlSugar 发行分别验收。运行：
+依赖公开 SonnetDB 5.2.0，使用 .NET 10。本次验证使用 NuGet 正式包；上游 PR 合并和后续 SqlSugar 发行分别验收。运行：
 
 ```powershell
 dotnet run --project Src/Asp.NetCore2/SonnetDBTest/SonnetDBTest.csproj
@@ -16,7 +16,7 @@ dotnet run --project Src/Asp.NetCore2/SonnetDBTest/SonnetDBTest.csproj -- --chec
 
 完整检查包含16组功能和8组能力，要求全部通过并返回0。额外能力为标准 CodeFirst 的事务 DDL、多结果集、原生临时表、TranLock、高有效位 decimal、显式 DATETIME2 的100ns参数、旧 DATETIME 的非静默拒绝和 ALTER DECIMAL 精度元数据。
 
-5.0 的 DATETIME 保留毫秒合同；输入含亚毫秒时明确拒绝。需要100ns时，列声明为 DATETIME2，`SugarParameter.DbType` 显式设为 `System.Data.DbType.DateTime2`。默认 DateTime 映射继续使用 DATETIME，不在客户端偷偷截断 ticks。TIME 的运行绑定使用 SqlSugar 已有 TimeSpan 类型路径，DbFirst 生成 TimeOnly 属性；两种实体和可空读回都有实际断言。
+DATETIME 保留毫秒合同；输入含亚毫秒时明确拒绝。需要100ns时，列声明为 DATETIME2，`SugarParameter.DbType` 显式设为 `System.Data.DbType.DateTime2`。默认 DateTime 映射继续使用 DATETIME，不在客户端偷偷截断 ticks。TIME 的运行绑定使用 SqlSugar 已有 TimeSpan 类型路径，DbFirst 生成 TimeOnly 属性；DATETIME2 生成 DateTime 属性；两种实体和可空读回都有实际断言。
 
 元数据建表通过已有 DbMaintenance 接口准备功能用例；基类 CodeFirst 单独接受完整性检查。QueryChecks 保留窗口、字符串位置、日期时间回读、JSON 存在/缺失、关联更新及差异日志的语义回归。MetadataChecks 实际编译 DbFirst 生成模型，在 `de-DE` 文化下检查默认值，并验证可空 TimeOnly/TimeSpan 实体读回。
 

@@ -9,8 +9,15 @@ namespace SqlSugar.SonnetDB
 {
     public class SonnetDBInsertable<T> : InsertableProvider<T>, IInsertable<T> where T : class, new()
     {
+        protected override void PreToSql()
+        {
+            SetDefaultValueRowCount();
+            base.PreToSql();
+        }
+
         public override int ExecuteReturnIdentity()
         {
+            SetDefaultValueRowCount();
             InsertBuilder.IsReturnIdentity = true;
             PreToSql();
             string identityColumn = GetIdentityColumn();
@@ -24,6 +31,7 @@ namespace SqlSugar.SonnetDB
         }
         public override async Task<int> ExecuteReturnIdentityAsync()
         {
+            SetDefaultValueRowCount();
             InsertBuilder.IsReturnIdentity = true;
             PreToSql();
             string identityColumn = GetIdentityColumn();
@@ -53,6 +61,7 @@ namespace SqlSugar.SonnetDB
 
         public override long ExecuteReturnBigIdentity()
         {
+            SetDefaultValueRowCount();
             InsertBuilder.IsReturnIdentity = true;
             PreToSql();
             string sql = InsertBuilder.ToSqlString().Replace("$PrimaryKey", this.SqlBuilder.GetTranslationColumnName(GetIdentityColumn()));
@@ -65,6 +74,7 @@ namespace SqlSugar.SonnetDB
         }
         public override async Task<long> ExecuteReturnBigIdentityAsync()
         {
+            SetDefaultValueRowCount();
             InsertBuilder.IsReturnIdentity = true;
             PreToSql();
             string sql = InsertBuilder.ToSqlString().Replace("$PrimaryKey", this.SqlBuilder.GetTranslationColumnName(GetIdentityColumn()));
@@ -85,6 +95,12 @@ namespace SqlSugar.SonnetDB
                 identityColumn = columns.First(it => it.IsIdentity || it.IsPrimarykey).DbColumnName;
             }
             return identityColumn;
+        }
+
+        private void SetDefaultValueRowCount()
+        {
+            if (InsertBuilder is SonnetDBInsertBuilder builder)
+                builder.DefaultValueRowCount = InsertObjs?.Length ?? 0;
         }
 
         private static int GetIdentityValue(object value)

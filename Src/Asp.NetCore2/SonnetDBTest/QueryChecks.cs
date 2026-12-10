@@ -15,6 +15,12 @@ public static class QueryChecks
             At = start, Json = json
         }).ToList()).ExecuteCommand();
 
+        var takeSql = db.Queryable<Record>()
+            .Where(row => SqlFunc.Subqueryable<Record>().Where(inner => inner.Id > 0).Take(5).Any())
+            .ToSql().Key;
+        Ensure(takeSql.Contains("LIMIT 5", StringComparison.OrdinalIgnoreCase),
+            "Subquery Take(n) must preserve the requested limit.");
+
         var partition = db.Queryable<Record>().PartitionBy(row => row.Group).OrderBy(row => row.Id).Take(1).ToList();
         Ensure(partition.Select(row => row.Id).OrderBy(id => id).SequenceEqual(new[] { 1, 2 }), "PartitionBy must return the first row of each group.");
         Ensure(db.Queryable<Record>().PartitionBy(row => row.Group).OrderBy(row => row.Id).Take(1).ToPageList(2, 1).Single().Id == 2,

@@ -16,6 +16,7 @@ namespace SqlSugar.SonnetDB
                 new KeyValuePair<string, CSharpDataType>("BOOL", CSharpDataType.@bool),
                 new KeyValuePair<string, CSharpDataType>("STRING", CSharpDataType.@string),
                 new KeyValuePair<string, CSharpDataType>("DATETIME", CSharpDataType.DateTime),
+                new KeyValuePair<string, CSharpDataType>("DATETIME2", CSharpDataType.DateTime),
                 new KeyValuePair<string, CSharpDataType>("TIME", CSharpDataType.TimeSpan),
                 new KeyValuePair<string, CSharpDataType>("BLOB", CSharpDataType.byteArray),
                 new KeyValuePair<string, CSharpDataType>("JSON", CSharpDataType.@string)
@@ -57,7 +58,7 @@ namespace SqlSugar.SonnetDB
                 "DECIMAL" or "NUMERIC" => "Convert.ToDecimal",
                 "BOOL" => "Convert.ToBoolean",
                 "STRING" or "JSON" => "Convert.ToString",
-                "DATETIME" => "Convert.ToDateTime",
+                "DATETIME" or "DATETIME2" => "Convert.ToDateTime",
                 "TIME" => "TimeOnly.Parse",
                 _ => base.GetConvertString(dbTypeName)
             };
