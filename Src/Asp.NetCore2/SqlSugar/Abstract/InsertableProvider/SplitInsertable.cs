@@ -225,20 +225,27 @@ namespace SqlSugar
             this.Context.Ado.IsEnableLogEvent = false;
             foreach (var item in TableNames.GroupBy(it=>it.Key).Select(it=>it).ToDictionary(it=>it.Key,it=>it.First().Value))
             {
-                var newDb = this.Context.CopyNew();
-                newDb.CurrentConnectionConfig.IsAutoCloseConnection = true;
-                if (!newDb.DbMaintenance.IsAnyTable(item.Key, false)) 
+                //The insert already holds a connection in a transaction. Checking on another pooled connection
+                //blocks every insert once the number of concurrent transactions reaches the pool size
+                if (!this.Context.DbMaintenance.IsAnyTable(item.Key, false))
                 {
                     lock (SplitLockObj)
                     {
-                        var newDb2 = this.Context.CopyNew();
-                        newDb2.CurrentConnectionConfig.IsAutoCloseConnection = true;
-                        if (!newDb2.DbMaintenance.IsAnyTable(item.Key, false))
+                        var isIndependent = IsIndependentCreateTable();
+                        var newDb = GetCreateTableDb(isIndependent);
+                        if (!newDb.DbMaintenance.IsAnyTable(item.Key, false))
                         {
                             if (item.Value != null)
                             {
-                                this.Context.MappingTables.Add(EntityInfo.EntityName, item.Key);
-                                this.Context.CodeFirst.InitTables<T>();
+                                if (isIndependent)
+                                {
+                                    CreateTableIndependently(newDb, item.Key);
+                                }
+                                else
+                                {
+                                    this.Context.MappingTables.Add(EntityInfo.EntityName, item.Key);
+                                    this.Context.CodeFirst.InitTables<T>();
+                                }
                             }
                         }
                     }
@@ -246,6 +253,57 @@ namespace SqlSugar
             }
             this.Context.Ado.IsEnableLogEvent = isLog;
             this.Context.MappingTables.Add(EntityInfo.EntityName, EntityInfo.DbTableName);
+        }
+
+        //Create and commit the table outside the caller's transaction. Inside it, the uncommitted table makes a concurrent
+        //"CREATE TABLE" wait for the commit while holding the CodeFirst lock, and the caller waits for that lock on its next split table
+        private void CreateTableIndependently(SqlSugarClient newDb, string tableName)
+        {
+            newDb.MappingTables.Add(EntityInfo.EntityName, tableName);
+            try
+            {
+                newDb.CodeFirst.InitTables<T>();
+            }
+            catch
+            {
+                //Another process may have created it in the meantime
+                if (!newDb.DbMaintenance.IsAnyTable(tableName, false))
+                {
+                    throw;
+                }
+            }
+        }
+
+        private SqlSugarClient GetCreateTableDb(bool isIndependent)
+        {
+            var newDb = this.Context.CopyNew();
+            newDb.CurrentConnectionConfig.IsAutoCloseConnection = true;
+            newDb.Ado.IsEnableLogEvent = false;
+            if (isIndependent)
+            {
+                //Not from the pool: it may be used up by the transactions waiting for this table
+                newDb.CurrentConnectionConfig.ConnectionString = newDb.CurrentConnectionConfig.ConnectionString.TrimEnd(' ', ';') + ";Pooling=false";
+                newDb.MappingColumns = this.Context.MappingColumns;
+                newDb.IgnoreColumns = this.Context.IgnoreColumns;
+            }
+            return newDb;
+        }
+
+        //Databases with a single writer (Sqlite...) must create the table in the current transaction,
+        //the others are limited to drivers that support "Pooling=false"
+        private bool IsIndependentCreateTable()
+        {
+            switch (this.Context.CurrentConnectionConfig.DbType)
+            {
+                case DbType.SqlServer:
+                case DbType.MySql:
+                case DbType.MySqlConnector:
+                case DbType.PostgreSQL:
+                case DbType.Oracle:
+                    return true;
+                default:
+                    return false;
+            }
         }
     }
 }
