@@ -746,10 +746,15 @@ namespace SqlSugar
             it.PropertyName.EqualCase(verColumn.PropertyName));
             if (data == null) 
             {
-                data = new DbColumnInfo() { DbColumnName= verColumn.DbColumnName,PropertyName=verColumn.PropertyName, Value=newValue };
+                data = new DbColumnInfo() { DbColumnName= verColumn.DbColumnName,PropertyName=verColumn.PropertyName, PropertyType=verColumn.UnderType, Value=newValue };
                 this.UpdateBuilder.DbColumnInfoList.Add(data);
             }
             data.Value = newValue;
+            if (this.UpdateBuilder.UpdateColumns.HasValue())
+            {
+                //PreToSql removes the columns that are not in UpdateColumns
+                this.UpdateBuilder.UpdateColumns.Add(verColumn.PropertyName);
+            }
             var pks = GetPrimaryKeys();
             Check.ExceptionEasy(pks.Count == 0, "need primary key or WhereColumn", "需要主键或者WhereColumn");
             this.Where(verColumn.DbColumnName, "=", oldValue);
