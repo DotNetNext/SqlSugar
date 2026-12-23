@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Vastbase V5 外置 provider 包（GaussDBNative 同形）。
+       dll 名必须与 SqlSugarAccessory 里 case DbType.VastbaseV5 设置的 InstanceFactory.CustomDllName 一致，
+       这样 InstanceFactory.GetCustomTypeByClass 用 LoadFrom(SqlSugar.dll 同目录/SqlSugar.VastbaseV5Core.dll) 即可命中，用户无需任何配置。 -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>SqlSugar.VastbaseV5Core</AssemblyName>
+    <RootNamespace>SqlSugar</RootNamespace>
+    <NoWarn>$(NoWarn);CS1591;CS0618</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SqlSugar\SqlSugar.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Vastbase" Version="8.0.8-5.0.2" />
+  </ItemGroup>
+
+  <!-- 载荷模式/重写管线的单元测试工程直接访问 internal 类型（开发侧资产，不随包发布） -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="VastbaseModeTest" />
+  </ItemGroup>
+
+</Project>
