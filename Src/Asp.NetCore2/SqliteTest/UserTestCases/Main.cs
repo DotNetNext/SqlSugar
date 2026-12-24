@@ -55,6 +55,7 @@ namespace OrmTest
             ULock.Init();
             UNavQuery01.Init();
             UCustom012.Init();
+            UnitListParameterName.Init();
             Bulk();
             CodeFirst();
             Updateable();

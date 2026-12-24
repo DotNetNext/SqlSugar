@@ -1783,11 +1783,11 @@ namespace SqlSugar
                             }
                             if (item.ParameterName.Substring(0, 1) == ":")
                             {
-                                sql = sql.Replace("@" + item.ParameterName.Substring(1), newValues.ToArray().ToJoinSqlInVals());
+                                sql = ReplaceParameterName(sql, "@" + item.ParameterName.Substring(1), newValues.ToArray().ToJoinSqlInVals());
                             }
                             if (item.ParameterName.Substring(0, 1) != this.SqlParameterKeyWord && sql.ObjToString().Contains(this.SqlParameterKeyWord + item.ParameterName))
                             {
-                                sql = sql.Replace(this.SqlParameterKeyWord + item.ParameterName, newValues.ToArray().ToJoinSqlInVals());
+                                sql = ReplaceParameterName(sql, this.SqlParameterKeyWord + item.ParameterName, newValues.ToArray().ToJoinSqlInVals());
                             }
                             else if (item.Value!=null&&UtilMethods.IsNumberArray(item.Value.GetType()))
                             {
@@ -1796,11 +1796,11 @@ namespace SqlSugar
                                     newValues.RemoveAll(r => r == "");
                                     newValues.Add("null");
                                 }
-                                sql = sql.Replace(item.ParameterName, string.Join(",", newValues));
+                                sql = ReplaceParameterName(sql, item.ParameterName, string.Join(",", newValues));
                             }
                             else
                             {
-                                sql = sql.Replace(item.ParameterName, newValues.ToArray().ToJoinSqlInVals());
+                                sql = ReplaceParameterName(sql, item.ParameterName, newValues.ToArray().ToJoinSqlInVals());
                             }
                             item.Value = DBNull.Value;
                         }
@@ -1813,6 +1813,15 @@ namespace SqlSugar
                     }
                 }
             }
+        }
+
+        //Replace whole parameter names only, so that @p1 does not also rewrite the start of @p14
+        private static string ReplaceParameterName(string sql, string parameterName, string value)
+        {
+            var pattern = Regex.Escape(parameterName);
+            if (Regex.IsMatch(parameterName, @"^\w")) pattern = @"(?<!\w)" + pattern;
+            if (Regex.IsMatch(parameterName, @"\w$")) pattern = pattern + @"(?!\w)";
+            return Regex.Replace(sql, pattern, it => value);
         }
 
  
