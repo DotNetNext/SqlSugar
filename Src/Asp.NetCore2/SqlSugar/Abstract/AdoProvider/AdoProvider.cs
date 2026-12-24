@@ -158,6 +158,32 @@ namespace SqlSugar
                     }
                 }
             }
+            DisposeClosedReaderCommands();
+        }
+        private readonly List<KeyValuePair<IDataReader, IDbCommand>> _readerCommands = new List<KeyValuePair<IDataReader, IDbCommand>>();
+        /// <summary>
+        /// SqliteCommand.Dispose also closes its open reader, so the command can only be disposed after the reader is closed.
+        /// Until then it is kept here: SqliteConnection only has a weak reference to it and can't dispose it once it is collected.
+        /// </summary>
+        private void DisposeCommandAfterReader(IDataReader dataReader, IDbCommand command)
+        {
+            lock (_readerCommands)
+            {
+                DisposeClosedReaderCommands();
+                _readerCommands.Add(new KeyValuePair<IDataReader, IDbCommand>(dataReader, command));
+            }
+        }
+        private void DisposeClosedReaderCommands()
+        {
+            lock (_readerCommands)
+            {
+                _readerCommands.RemoveAll(it =>
+                {
+                    if (!it.Key.IsClosed) return false;
+                    it.Value.Dispose();
+                    return true;
+                });
+            }
         }
         public virtual void Dispose()
         {
@@ -175,6 +201,7 @@ namespace SqlSugar
                 this.Connection.Dispose();
             }
             this.Connection = null;
+            DisposeClosedReaderCommands();
 
             if (this.IsMasterSlaveSeparation)
             {
@@ -543,6 +570,8 @@ namespace SqlSugar
                 SetConnectionEnd(sql);
                 if (SugarCompatible.IsFramework || this.Context.CurrentConnectionConfig.DbType != DbType.Sqlite)
                     sqlCommand.Dispose();
+                else
+                    DisposeCommandAfterReader(sqlDataReader, sqlCommand);
                 return sqlDataReader;
             }
             catch (Exception ex)
@@ -701,6 +730,8 @@ namespace SqlSugar
                 SetConnectionEnd(sql);
                 if (SugarCompatible.IsFramework || this.Context.CurrentConnectionConfig.DbType != DbType.Sqlite)
                     sqlCommand.Dispose();
+                else
+                    DisposeCommandAfterReader(sqlDataReader, sqlCommand);
                 return sqlDataReader;
             }
             catch (Exception ex)
