@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="14.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <!-- Vastbase V5 外置 provider 包（.NET Framework 4.7.2+）。dll 名与 SqlSugarAccessory 里 case DbType.VastbaseV5 的
+       InstanceFactory.CustomDllName 一致，InstanceFactory.GetCustomTypeByClass 用 LoadFrom(SqlSugar.dll 同目录/SqlSugar.VastbaseV5.dll) 直命中，用户无需配置。 -->
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{875D264C-AA12-4948-B8AD-5D093B78FDAF}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>SqlSugar</RootNamespace>
+    <AssemblyName>SqlSugar.VastbaseV5</AssemblyName>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <TargetFrameworkProfile />
+    <NuGetPackageImportStamp>
+    </NuGetPackageImportStamp>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE;VASTBASE_FW</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <Prefer32Bit>false</Prefer32Bit>
+    <NoWarn>CS1591;CS0618</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE;VASTBASE_FW</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <Prefer32Bit>false</Prefer32Bit>
+    <NoWarn>CS1591;CS0618</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Data.DataSetExtensions" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Threading.Tasks" />
+    <Reference Include="Vastbase, Version=8.0.8.0, Culture=neutral, PublicKeyToken=5d8b90d52f46fda7, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>..\packages\Vastbase.8.0.8-5.0.2\lib\netstandard2.0\Vastbase.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SqlSugar\SqlSugar.csproj">
+      <Project>{489BB790-226C-4FAD-8D1E-51D72A7FF8E5}</Project>
+      <Name>SqlSugar</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="CustomDbConvention.cs" />
+    <Compile Include="Realization\CodeFirst\VastbaseCodeFirst.cs" />
+    <Compile Include="Realization\DbBind\VastbaseDbBind.cs" />
+    <Compile Include="Realization\DbMaintenance\VastbaseDbMaintenance.cs" />
+    <Compile Include="Realization\Insertable\VastbaseInserttable.cs" />
+    <Compile Include="Realization\Queryable\VastbaseQueryable.cs" />
+    <Compile Include="Realization\SqlBuilder\VastbaseBuilder.cs" />
+    <Compile Include="Realization\SqlBuilder\VastbaseExpressionContext.cs" />
+    <Compile Include="Realization\SqlBuilder\VastbaseFastBuilder.cs" />
+    <Compile Include="Realization\SqlBuilder\VastbaseInsertBuilder.cs" />
+    <Compile Include="Realization\SqlBuilder\VastbaseQueryBuilder.cs" />
+    <Compile Include="Realization\SqlBuilder\VastbaseUpdateBuilder.cs" />
+    <Compile Include="Realization\VastbaseBabelfishRewritePipeline.cs" />
+    <Compile Include="Realization\VastbaseBulkCopySupport.cs" />
+    <Compile Include="Realization\VastbaseContextMethods.cs" />
+    <Compile Include="Realization\VastbaseMode.cs" />
+    <Compile Include="Realization\VastbasePgArrayParser.cs" />
+    <Compile Include="Realization\VastbaseProvider.cs" />
+    <Compile Include="Realization\VastbaseSupport.cs" />
+    <Compile Include="Realization\VastbaseV5ArrayDataReader.cs" />
+    <Compile Include="Realization\VastbaseV5Setup.cs" />
+    <Compile Include="Tools\AsyncHelper.cs" />
+    <Compile Include="Tools\UtilConvert.cs" />
+    <Compile Include="Tools\ValidateExtensions.cs" />
+    <Compile Include="Tools\VastbaseV5CoreUtil.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="packages.config" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

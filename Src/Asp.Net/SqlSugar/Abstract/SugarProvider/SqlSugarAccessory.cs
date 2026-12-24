@@ -513,6 +513,9 @@ namespace SqlSugar
                         this.CurrentConnectionConfig.MoreSettings = new ConnMoreSettings();
                     this.CurrentConnectionConfig.MoreSettings.DatabaseModel = DbType.Vastbase;
                     break;
+                case DbType.VastbaseV5:
+                    InstanceFactory.CustomDllName = "SqlSugar.VastbaseV5";
+                    break;
                 case DbType.OceanBase:
                     config.DbType = DbType.MySql;
                     if (this.CurrentConnectionConfig.MoreSettings == null)
