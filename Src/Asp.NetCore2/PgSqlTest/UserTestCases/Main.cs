@@ -41,6 +41,7 @@ namespace OrmTest
             UnitBulkMergeaa.Init();
             Unitadsfayasdfaaay.Init();
             Unitafdafas.Init();
+            UnitPgSchemaCase.Init();
             Unitadfaf2s.Init();
             UnitWeek.Init();
             UnitTestOneToOne.Init();

@@ -616,20 +616,17 @@ WHERE tgrelid = '"+tableName+"'::regclass");
             var pgSqlIsAutoToLowerSchema = this.Context?.CurrentConnectionConfig?.MoreSettings?.PgSqlIsAutoToLowerSchema == false;
             if (pgSqlIsAutoToLowerSchema)
             {
-                if (System.Text.RegularExpressions.Regex.IsMatch(this.Context.CurrentConnectionConfig.ConnectionString, "searchpath=", RegexOptions.IgnoreCase))
+                var builder = new System.Data.Common.DbConnectionStringBuilder();
+                builder.ConnectionString = this.Context.CurrentConnectionConfig.ConnectionString;
+                object searchPath;
+                if (builder.TryGetValue("search path", out searchPath) || builder.TryGetValue("searchpath", out searchPath))
                 {
-                    var regValue = System.Text.RegularExpressions.Regex.Match(this.Context.CurrentConnectionConfig.ConnectionString, @"searchpath\=(\w+)").Groups[1].Value;
-                    if (regValue.HasValue())
+                    // Resolve the first entry like PostgreSQL: a double quoted name is kept as written, any other is lowercased
+                    var first = Regex.Match(searchPath.ToString(), @"^\s*(?:""([^""'{}]+)""|([^,\s""'{}]+))");
+                    var name = first.Groups[1].Success ? first.Groups[1].Value : first.Groups[2].Value.ToLowerInvariant();
+                    if (name.HasValue() && name != "$user")
                     {
-                        schema = regValue;
-                    }
-                }
-                else if (System.Text.RegularExpressions.Regex.IsMatch(this.Context.CurrentConnectionConfig.ConnectionString, "search path=", RegexOptions.IgnoreCase))
-                {
-                    var regValue = System.Text.RegularExpressions.Regex.Match(this.Context.CurrentConnectionConfig.ConnectionString.ToLower(), @"search path\=(\w+)").Groups[1].Value;
-                    if (regValue.HasValue())
-                    {
-                        schema = regValue;
+                        schema = name;
                     }
                 }
             }
