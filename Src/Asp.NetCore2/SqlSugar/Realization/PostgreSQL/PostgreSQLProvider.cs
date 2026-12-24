@@ -202,6 +202,11 @@ namespace SqlSugar
             if (ArrayMapping.ContainsKey(type))
             {
                 sqlParameter.NpgsqlDbType = ArrayMapping[type] | NpgsqlDbType.Array;
+                // A Date parameter drops the time of day. Midnight-only values stay Date, which date[] operators need.
+                if (HasTimeOfDay(sqlParameter.Value))
+                {
+                    sqlParameter.NpgsqlDbType = NpgsqlDbType.Timestamp | NpgsqlDbType.Array;
+                }
             }
             else if (type == DBNull.Value.GetType())
             {
@@ -212,6 +217,12 @@ namespace SqlSugar
             {
                 Check.Exception(true, sqlParameter.Value.GetType().Name + " No Support");
             }
+        }
+
+        private static bool HasTimeOfDay(object value)
+        {
+            return (value as DateTime[])?.Any(it => it.TimeOfDay != TimeSpan.Zero) == true ||
+                   (value as DateTime?[])?.Any(it => it?.TimeOfDay > TimeSpan.Zero) == true;
         }
 
         private static void DbNullParametrerArray(SugarParameter parameter, NpgsqlParameter sqlParameter)
