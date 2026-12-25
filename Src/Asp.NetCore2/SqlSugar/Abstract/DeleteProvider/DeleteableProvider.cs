@@ -156,11 +156,11 @@ namespace SqlSugar
                     var inValueString = string.Empty;
                     if (isNvarchar)
                     {
-                        inValueString = primaryKeyValues.ToArray().ToJoinSqlInValsByVarchar();
+                        inValueString = primaryKeyValues.ToArray().ToJoinSqlInValsByVarchar(this.Context?.CurrentConnectionConfig);
                     }
                     else
                     {
-                        inValueString = primaryKeyValues.ToArray().ToJoinSqlInVals();
+                        inValueString = primaryKeyValues.ToArray().ToJoinSqlInVals(this.Context?.CurrentConnectionConfig);
                     }
                     Where(string.Format(DeleteBuilder.WhereInTemplate, SqlBuilder.GetTranslationColumnName(primaryFields.Single()), inValueString));
                 }
@@ -527,7 +527,7 @@ namespace SqlSugar
             Check.ArgumentNullException(primaryField, "Table " + tableName + " with no primarykey");
             if (primaryKeyValues.Length < 10000)
             {
-                Where(string.Format(DeleteBuilder.WhereInTemplate, SqlBuilder.GetTranslationColumnName(primaryField), primaryKeyValues.ToJoinSqlInVals()));
+                Where(string.Format(DeleteBuilder.WhereInTemplate, SqlBuilder.GetTranslationColumnName(primaryField), primaryKeyValues.ToJoinSqlInVals(this.Context?.CurrentConnectionConfig)));
             }
             else
             {

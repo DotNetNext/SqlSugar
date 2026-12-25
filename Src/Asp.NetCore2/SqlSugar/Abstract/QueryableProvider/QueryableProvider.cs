@@ -1182,12 +1182,13 @@ namespace SqlSugar
                 }
                 else
                 {
+                    var escapeBackslash = DbExtensions.GetMySqlBackslashEscapeMode(this.Context?.CurrentConnectionConfig);
                     var values = new List<object>();
                     foreach (var item in ((IEnumerable)inValues[0]))
                     {
                         if (item != null)
                         {
-                            values.Add(item.ToString().ToSqlValue());
+                            values.Add(item.ToString().ToSqlValue(escapeBackslash));
                         }
                     }
                     this.Where(string.Format(QueryBuilder.InTemplate, SqlBuilder.GetTranslationColumnName(filed), string.Join(",", values)));
@@ -1195,6 +1196,7 @@ namespace SqlSugar
             }
             else
             {
+                var escapeBackslash = DbExtensions.GetMySqlBackslashEscapeMode(this.Context?.CurrentConnectionConfig);
                 var values = new List<object>();
                 foreach (var item in inValues)
                 {
@@ -1206,7 +1208,7 @@ namespace SqlSugar
                         }
                         else
                         {
-                            values.Add(item.ToString().ToSqlValue());
+                            values.Add(item.ToString().ToSqlValue(escapeBackslash));
                         }
                     }
                 }
