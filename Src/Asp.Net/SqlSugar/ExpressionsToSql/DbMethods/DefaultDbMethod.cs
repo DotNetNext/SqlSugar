@@ -164,26 +164,19 @@ namespace SqlSugar
                     }
                     else
                     {
-                        if (item is string &&item.HasValue() && model?.Conext?.SugarContext?.Context?.CurrentConnectionConfig?.DbType == DbType.MySql)
-                        {
-                            var newValue= item.ToString().Replace("\\", "\\\\");
-                            inValues.Add(newValue);
-                        }
-                        else
-                        {
-                            inValues.Add(item);
-                        }
+                        inValues.Add(item);
                     }
                 }
             }
             var value = model.Args[1].MemberName;
             string inValueString = null;
             var isNvarchar = model.Args.Count == 3;
+            var config = model?.Conext?.SugarContext?.Context?.CurrentConnectionConfig;
             if (inValues != null && inValues.Count > 0)
             {
                 if (isNvarchar && model.Args[2].MemberValue.Equals(true))
                 {
-                    inValueString = inValues.ToArray().ToJoinSqlInValsN();
+                    inValueString = inValues.ToArray().ToJoinSqlInValsN(config);
                 }
                 else if (inValues.Any()&&inValues.FirstOrDefault() is bool &&inValues.All(it => it is bool)) 
                 {
@@ -191,7 +184,7 @@ namespace SqlSugar
                 }
                 else
                 {
-                    inValueString = inValues.ToArray().ToJoinSqlInVals();
+                    inValueString = inValues.ToArray().ToJoinSqlInVals(config);
                 }
             }
             if (inValueString.IsNullOrEmpty())

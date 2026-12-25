@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -66,6 +67,106 @@ namespace SqlSugar
                 var oldLength=value.Length;
                 value = value.Replace("'", "''");
                 if (oldLength!=value.Length&& value.IndexOf(")")>0&&value.IndexOf(@"\''")>0) value=value.Replace("\\","\\\\");
+            }
+            return value;
+        }
+
+        internal static string ToJoinSqlInVals<T>(this T[] array, ConnectionConfig config)
+        {
+            return ToJoinSqlInVals(array, config, string.Empty);
+        }
+
+        internal static string ToJoinSqlInValsByVarchar<T>(this T[] array, ConnectionConfig config)
+        {
+            return ToJoinSqlInVals(array, config, "N");
+        }
+
+        internal static string ToJoinSqlInValsN<T>(this T[] array, ConnectionConfig config)
+        {
+            return ToJoinSqlInVals(array, config, "N");
+        }
+
+        internal static string ToSqlValue(this object value, ConnectionConfig config)
+        {
+            return ToSqlValue(value, GetMySqlBackslashEscapeMode(config));
+        }
+
+        /// <summary>
+        /// Null for every provider but MySql, whose literals escape a backslash unless the
+        /// connection string turns NO_BACKSLASH_ESCAPES on
+        /// </summary>
+        internal static bool? GetMySqlBackslashEscapeMode(ConnectionConfig config)
+        {
+            if (config == null || (config.DbType != DbType.MySql && config.DbType != DbType.MySqlConnector))
+            {
+                return null;
+            }
+            return !IsMySqlNoBackslashEscapes(config);
+        }
+
+        internal static string ToSqlValue(this object value, bool? escapeMySqlBackslash)
+        {
+            if (escapeMySqlBackslash == null)
+            {
+                return value.ToSqlValue();
+            }
+            if (value != null && UtilConstants.NumericalTypes.Contains(value.GetType()))
+            {
+                return value.ToString();
+            }
+            return string.Format("'{0}'", ToMySqlSqlFilter(value + "", escapeMySqlBackslash.Value));
+        }
+
+        private static string ToJoinSqlInVals<T>(T[] array, ConnectionConfig config, string prefix)
+        {
+            if (array == null || array.Length == 0)
+            {
+                return ToSqlValue(string.Empty, config);
+            }
+            var escapeBackslash = GetMySqlBackslashEscapeMode(config);
+            return string.Join(",", array.Where(c => c != null).Select(it => prefix + ToSqlValue(it, escapeBackslash)));
+        }
+
+        private static bool IsMySqlNoBackslashEscapes(ConnectionConfig config)
+        {
+            if (string.IsNullOrWhiteSpace(config.ConnectionString))
+            {
+                return false;
+            }
+            try
+            {
+                var builder = new DbConnectionStringBuilder { ConnectionString = config.ConnectionString };
+                foreach (string key in builder.Keys)
+                {
+                    if (!key.Replace(" ", "").Equals("NoBackslashEscapes", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    var value = Convert.ToString(builder[key]).ObjToString().Trim();
+                    bool parsed;
+                    if (bool.TryParse(value, out parsed))
+                    {
+                        return parsed;
+                    }
+                    return value == "1" || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch
+            {
+                // An unreadable connection string: the server default (backslash escapes on) applies
+            }
+            return false;
+        }
+
+        private static string ToMySqlSqlFilter(string value, bool escapeBackslash)
+        {
+            if (!value.IsNullOrEmpty())
+            {
+                if (escapeBackslash)
+                {
+                    value = value.Replace("\\", "\\\\");
+                }
+                value = value.Replace("'", "''");
             }
             return value;
         }
