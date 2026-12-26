@@ -124,7 +124,10 @@ namespace SqlSugar
                 if (StaticConfig.EnableAot) 
                 {
                     var sqlobj = this.Clone().Select<int>(" COUNT(1) ").ToSql();
-                    return this.Context.Ado.GetInt(sqlobj.Key,sqlobj.Value);
+                    using (ApplyQueryRouting())
+                    {
+                        return this.Context.Ado.GetInt(sqlobj.Key, sqlobj.Value);
+                    }
                 }
                 return this.Clone().Select<int>(" COUNT(1) ").ToList().FirstOrDefault();
             }
@@ -433,20 +436,19 @@ namespace SqlSugar
             var sqlObj = this.ToSql();
             RestoreMapping();
             DataTable result = null;
-            bool isChangeQueryableMasterSlave = GetIsMasterQuery();
-            bool isChangeQueryableSlave = GetIsSlaveQuery();
-            if (IsCache)
+            using (ApplyQueryRouting())
             {
-                var cacheService = this.Context.CurrentConnectionConfig.ConfigureExternalServices.DataInfoCacheService;
-                result = CacheSchemeMain.GetOrCreate<DataTable>(cacheService, this.QueryBuilder, () => { return this.Db.GetDataTable(sqlObj.Key, sqlObj.Value.ToArray()); }, CacheTime, this.Context, CacheKey);
+                if (IsCache)
+                {
+                    var cacheService = this.Context.CurrentConnectionConfig.ConfigureExternalServices.DataInfoCacheService;
+                    result = CacheSchemeMain.GetOrCreate<DataTable>(cacheService, this.QueryBuilder, () => { return this.Db.GetDataTable(sqlObj.Key, sqlObj.Value.ToArray()); }, CacheTime, this.Context, CacheKey);
+                }
+                else
+                {
+                    result = this.Db.GetDataTable(sqlObj.Key, sqlObj.Value.ToArray());
+                }
+                return result;
             }
-            else
-            {
-                result = this.Db.GetDataTable(sqlObj.Key, sqlObj.Value.ToArray());
-            }
-            RestChangeMasterQuery(isChangeQueryableMasterSlave);
-            RestChangeSlaveQuery(isChangeQueryableSlave);
-            return result;
         }
         public virtual DataTable ToDataTablePage(int pageIndex, int pageSize)
         {
