@@ -548,6 +548,8 @@ namespace SqlSugar
         }
         public virtual IDataReader GetDataReader(string sql, params SugarParameter[] parameters)
         {
+            DbCommand sqlCommand = null;
+            IDataReader sqlDataReader = null;
             try
             {
                 InitParameters(ref sql, parameters);
@@ -560,8 +562,8 @@ namespace SqlSugar
                 if (this.ProcessingEventStartingSQL != null)
                     ExecuteProcessingSQL(ref sql,ref parameters);
                 ExecuteBefore(sql, parameters);
-                IDbCommand sqlCommand = GetCommand(sql, parameters);
-                IDataReader sqlDataReader = sqlCommand.ExecuteReader(this.IsAutoClose() ? CommandBehavior.CloseConnection : CommandBehavior.Default);
+                sqlCommand = GetCommand(sql, parameters);
+                sqlDataReader = sqlCommand.ExecuteReader(this.IsAutoClose() ? CommandBehavior.CloseConnection : CommandBehavior.Default);
                 if (isSp)
                     DataReaderParameters = sqlCommand.Parameters;
                 if (this.IsClearParameters)
@@ -576,6 +578,15 @@ namespace SqlSugar
             }
             catch (Exception ex)
             {
+                // The caller never received the reader. Release it before its command.
+                try
+                {
+                    sqlDataReader?.Dispose();
+                }
+                finally
+                {
+                    sqlCommand?.Dispose();
+                }
                 SugarCatch(ex, sql, parameters);
                 CommandType = CommandType.Text;
                 if (ErrorEvent != null)
@@ -703,6 +714,8 @@ namespace SqlSugar
         }
         public virtual async Task<IDataReader> GetDataReaderAsync(string sql, params SugarParameter[] parameters)
         {
+            DbCommand sqlCommand = null;
+            IDataReader sqlDataReader = null;
             try
             {
                 Async();
@@ -716,8 +729,7 @@ namespace SqlSugar
                 if (this.ProcessingEventStartingSQL != null)
                     ExecuteProcessingSQL(ref sql,ref parameters);
                 ExecuteBefore(sql, parameters);
-                var sqlCommand = IsOpenAsync ? await GetCommandAsync(sql, parameters) : GetCommand(sql, parameters);
-                DbDataReader sqlDataReader;
+                sqlCommand = IsOpenAsync ? await GetCommandAsync(sql, parameters) : GetCommand(sql, parameters);
                 if(this.CancellationToken==null)
                     sqlDataReader=await sqlCommand.ExecuteReaderAsync(this.IsAutoClose() ? CommandBehavior.CloseConnection : CommandBehavior.Default);
                 else
@@ -736,6 +748,15 @@ namespace SqlSugar
             }
             catch (Exception ex)
             {
+                // The caller never received the reader. Release it before its command.
+                try
+                {
+                    sqlDataReader?.Dispose();
+                }
+                finally
+                {
+                    sqlCommand?.Dispose();
+                }
                 SugarCatch(ex, sql, parameters);
                 CommandType = CommandType.Text;
                 if (ErrorEvent != null)
