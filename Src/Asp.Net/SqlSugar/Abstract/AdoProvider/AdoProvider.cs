@@ -1805,11 +1805,12 @@ namespace SqlSugar
         }
 
         //Replace whole parameter names only, so that @p1 does not also rewrite the start of @p14
-        private static string ReplaceParameterName(string sql, string parameterName, string value)
+        private string ReplaceParameterName(string sql, string parameterName, string value)
         {
             var pattern = Regex.Escape(parameterName);
-            if (Regex.IsMatch(parameterName, @"^\w")) pattern = @"(?<!\w)" + pattern;
-            if (Regex.IsMatch(parameterName, @"\w$")) pattern = pattern + @"(?!\w)";
+            var nameChar = this.Context.CurrentConnectionConfig.DbType == DbType.Sqlite ? @"[\w$]" : @"\w";
+            if (Regex.IsMatch(parameterName, "^" + nameChar)) pattern = "(?<!" + nameChar + ")" + pattern;
+            if (Regex.IsMatch(parameterName, nameChar + "$")) pattern += "(?!" + nameChar + ")";
             return Regex.Replace(sql, pattern, it => value);
         }
 

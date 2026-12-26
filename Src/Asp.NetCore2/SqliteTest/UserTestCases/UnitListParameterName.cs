@@ -24,6 +24,7 @@ namespace OrmTest
             Check(db, "@p", new List<string> { "x" }, "@p_1", "x");
             Check(db, "@名", new List<string> { "x" }, "@名称", "x");
             Check(db, "@p1", new List<string>(), "@p14", "-1");
+            Check(db, "@p", new List<string> { "x" }, "@p$tail", "x");
             //$ in a value is not a regex substitution
             Check(db, "@p1", new List<string> { "$0 $& $$" }, "@p14", "$0 $& $$");
         }
