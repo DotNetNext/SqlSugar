@@ -54,7 +54,7 @@ namespace OrmTest
                         throw new Exception("unit error: DateTime array binding");
 
                     // An untyped raw value keeps its time of day.
-                    if (db.Ado.GetInt($"select count(*) from {table} where times = @untyped", new SugarParameter("@untyped", new[] { value }) { IsArray = true }) != 1 && value != time.Date)
+                    if (value != time.Date && db.Ado.GetInt($"select count(*) from {table} where times = @untyped", new SugarParameter("@untyped", new[] { value }) { IsArray = true }) != 1)
                         throw new Exception("unit error: untyped DateTime array lost its time");
                 }
             }
