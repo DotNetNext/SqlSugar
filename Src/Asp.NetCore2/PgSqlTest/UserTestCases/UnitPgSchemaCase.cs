@@ -14,18 +14,58 @@ namespace OrmTest
 
         public static void Init()
         {
-            // PostgreSQL lowercases an unquoted name and keeps the case of a quoted one
-            Check("unit1459", "Unit1459");
-            Check("Unit1459Quoted", "\"Unit1459Quoted\"");
+            var suffix = Guid.NewGuid().ToString("N");
+            Check("unit" + suffix, "Unit" + suffix);
+            Check("UnitQuoted" + suffix, "\"UnitQuoted" + suffix + "\"");
+            Check("tenant" + suffix, "missing" + suffix + ",tenant" + suffix);
+
+            // Exercise "$user" when the database has a matching user schema.
+            using (var db = Open("\"$user\",public"))
+            {
+                if (db.Ado.GetInt("select count(*) where current_schema() = current_user") == 1)
+                {
+                    var table = "unituser" + suffix;
+                    db.Ado.BeginTran();
+                    try
+                    {
+                        db.Ado.ExecuteCommand($"create table {table} (id int)");
+                        if (!db.DbMaintenance.IsAnyTable(table, false))
+                            throw new Exception("unit error: user schema not resolved");
+                    }
+                    finally
+                    {
+                        db.Ado.RollbackTran();
+                    }
+                }
+            }
         }
 
         private static void Check(string schema, string searchPath)
         {
-            NewUnitTest.Db.Ado.ExecuteCommand($"drop schema if exists \"{schema}\" cascade; create schema \"{schema}\"");
+            var owner = NewUnitTest.Db;
+            owner.Ado.ExecuteCommand($"create schema \"{schema}\"");
+            try
+            {
+                using (var db = Open(searchPath))
+                {
+                    db.CodeFirst.InitTables<Entity>();
+                    if (!db.DbMaintenance.IsAnyTable("unitpgschemacase", false))
+                        throw new Exception("unit error: the table was not found in schema " + schema);
+                    db.CodeFirst.InitTables<Entity>();
+                }
+            }
+            finally
+            {
+                owner.Ado.ExecuteCommand($"drop schema \"{schema}\" cascade");
+            }
+        }
+
+        private static SqlSugarClient Open(string searchPath)
+        {
             var builder = new DbConnectionStringBuilder { ConnectionString = Config.ConnectionString };
             builder.Remove("search path");
             builder["searchpath"] = searchPath;
-            var db = new SqlSugarClient(new ConnectionConfig
+            return new SqlSugarClient(new ConnectionConfig
             {
                 DbType = DbType.PostgreSQL,
                 ConnectionString = builder.ConnectionString,
@@ -33,13 +73,6 @@ namespace OrmTest
                 IsAutoCloseConnection = true,
                 MoreSettings = new ConnMoreSettings { PgSqlIsAutoToLowerSchema = false }
             });
-            db.CodeFirst.InitTables<Entity>();
-            if (!db.DbMaintenance.IsAnyTable("unitpgschemacase", false))
-            {
-                throw new Exception("unit error: the table was not found in schema " + schema);
-            }
-            db.CodeFirst.InitTables<Entity>();
-            NewUnitTest.Db.Ado.ExecuteCommand($"drop schema \"{schema}\" cascade");
         }
     }
 }

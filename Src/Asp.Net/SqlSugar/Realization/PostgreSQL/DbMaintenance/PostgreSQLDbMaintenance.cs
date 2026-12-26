@@ -20,7 +20,7 @@ namespace SqlSugar
         {
             get
             {
-                string schema = GetSchema();
+                string schema = GetSchemaSql();
                 string sql = @"select cast (pclass.oid as int4) as TableId,cast(ptables.tablename as varchar) as TableName,
                                 pcolumn.column_name as DbColumnName,pcolumn.udt_name as DataType,
                                 CASE WHEN pcolumn.numeric_scale >0 THEN pcolumn.numeric_precision ELSE pcolumn.character_maximum_length END   as Length,
@@ -37,9 +37,9 @@ namespace SqlSugar
 								END AS IsIdentity,
                                 case when pcolumn.is_nullable = 'YES'
                                 then true else false end as IsNullable
-                                 from (select * from pg_tables where upper(tablename) = upper('{0}') and schemaname='" + schema + @"') ptables inner join pg_class pclass
+                                 from (select * from pg_tables where upper(tablename) = upper('{0}') and schemaname=" + schema + @") ptables inner join pg_class pclass
                                 on ptables.tablename = pclass.relname inner join (SELECT *
-                                FROM information_schema.columns where table_schema='" + schema + @"'
+                                FROM information_schema.columns where table_schema=" + schema + @"
                                 ) pcolumn on pcolumn.table_name = ptables.tablename and upper(pcolumn.table_name) = upper('{0}')
                                 left join (
 	                                select  pg_class.relname,pg_attribute.attname as colname from 
@@ -59,21 +59,21 @@ namespace SqlSugar
         {
             get
             {
-                var schema = GetSchema();
+                var schema = GetSchemaSql();
                 return @"select cast(relname as varchar) as Name,
                         cast(obj_description(c.oid,'pg_class') as varchar) as Description from pg_class c 
                          inner join 
-						 pg_namespace n on n.oid = c.relnamespace and nspname='" + schema + @"'
+						 pg_namespace n on n.oid = c.relnamespace and nspname=" + schema + @"
                          inner join 
                          pg_tables z on z.tablename=c.relname
-                        where  relkind in('p', 'r') and relname not like 'pg\_%' and relname not like 'sql\_%' and schemaname='" + schema + "' order by relname";
+                        where  relkind in('p', 'r') and relname not like 'pg\_%' and relname not like 'sql\_%' and schemaname=" + schema + " order by relname";
             }
         }
         protected override string GetViewInfoListSql
         {
             get
             {
-                return @"select  table_name as name  from information_schema.views where table_schema  ='" + GetSchema()+"' ";
+                return @"select  table_name as name  from information_schema.views where table_schema  =" + GetSchemaSql()+" ";
             }
         }
         #endregion
@@ -254,7 +254,7 @@ namespace SqlSugar
         {
             if (isCache == false)
             {
-                var sql = $" SELECT 1 FROM pg_catalog.pg_tables \r\n    WHERE schemaname = '"+GetSchema()+ "' \r\n    AND Lower(tablename) = '" + tableName.ToLower()+"' ";
+                var sql = $" SELECT 1 FROM pg_catalog.pg_tables \r\n    WHERE schemaname = "+GetSchemaSql()+ " \r\n    AND Lower(tablename) = '" + tableName.ToLower()+"' ";
                 return this.Context.Ado.GetInt(sql) > 0;
             }
             else
@@ -288,11 +288,11 @@ WHERE tgrelid = '"+tableName+"'::regclass");
         }
         public override List<string> GetFuncList()
         {
-            return this.Context.Ado.SqlQuery<string>(" SELECT routine_name\r\nFROM information_schema.routines\r\nWHERE lower( routine_schema ) = '" + GetSchema().ToLower() + "' AND routine_type = 'FUNCTION' ");
+            return this.Context.Ado.SqlQuery<string>(" SELECT routine_name\r\nFROM information_schema.routines\r\nWHERE routine_schema = " + GetSchemaSql() + " AND routine_type = 'FUNCTION' ");
         }
         public override List<string> GetIndexList(string tableName)
         {
-            var sql = $"SELECT indexname, indexdef FROM pg_indexes WHERE upper(tablename) = upper('{tableName}') AND upper(schemaname) = upper('{GetSchema()}')";
+            var sql = $"SELECT indexname, indexdef FROM pg_indexes WHERE upper(tablename) = upper('{tableName}') AND upper(schemaname) = upper({GetSchemaSql()})";
             return this.Context.Ado.SqlQuery<string>(sql);
         }
         public override List<string> GetProcList(string dbName)
@@ -562,7 +562,7 @@ WHERE tgrelid = '"+tableName+"'::regclass");
                                and kcu.constraint_schema = tco.constraint_schema
                                and kcu.constraint_name = tco.constraint_name
                                where tco.constraint_type = 'PRIMARY KEY'
-                               and kcu.table_schema='{GetSchema()}' and 
+                               and kcu.table_schema={GetSchemaSql()} and
                                upper(kcu.table_name)=upper('{tableName.TrimEnd('"').TrimStart('"')}')";
                 List<string> pkList = new List<string>();
                 if (isCache)
@@ -610,25 +610,13 @@ WHERE tgrelid = '"+tableName+"'::regclass");
                 }
             }
         }
-        private string GetSchema()
+        private string GetSchemaSql()
         {
             var schema = "public";
-            var pgSqlIsAutoToLowerSchema = this.Context?.CurrentConnectionConfig?.MoreSettings?.PgSqlIsAutoToLowerSchema == false;
-            if (pgSqlIsAutoToLowerSchema)
+            // Resolve the effective search path on the connection executing the catalog query.
+            if (this.Context?.CurrentConnectionConfig?.MoreSettings?.PgSqlIsAutoToLowerSchema == false)
             {
-                var builder = new System.Data.Common.DbConnectionStringBuilder();
-                builder.ConnectionString = this.Context.CurrentConnectionConfig.ConnectionString;
-                object searchPath;
-                if (builder.TryGetValue("search path", out searchPath) || builder.TryGetValue("searchpath", out searchPath))
-                {
-                    // Resolve the first entry like PostgreSQL: a double quoted name is kept as written, any other is lowercased
-                    var first = Regex.Match(searchPath.ToString(), @"^\s*(?:""([^""'{}]+)""|([^,\s""'{}]+))");
-                    var name = first.Groups[1].Success ? first.Groups[1].Value : first.Groups[2].Value.ToLowerInvariant();
-                    if (name.HasValue() && name != "$user")
-                    {
-                        schema = name;
-                    }
-                }
+                return "current_schema()";
             }
             else
             {
@@ -649,7 +637,7 @@ WHERE tgrelid = '"+tableName+"'::regclass");
                     }
                 }
             }
-            return schema;
+            return "'" + schema + "'";
         }
         private static void ConvertCreateColumnInfo(DbColumnInfo x)
         {
