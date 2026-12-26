@@ -528,6 +528,7 @@ namespace SqlSugar
                     if (item.IsArray)
                     {
                         parameter.IsArray = true;
+                        parameter.ArrayColumnDataType = item.DataType;
                         if (parameter.Value == null || parameter.Value == DBNull.Value)
                         {
                             ArrayNull(item, parameter);
