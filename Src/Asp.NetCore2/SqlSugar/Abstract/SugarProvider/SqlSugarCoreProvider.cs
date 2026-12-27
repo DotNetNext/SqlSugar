@@ -20,7 +20,8 @@ namespace SqlSugar
         {
             SqlSugarClient result = null;
             var key = _configs.GetHashCode().ToString();
-            StackTrace st = new StackTrace(true);
+            // 仅按方法元数据判断 async / IJob，不需要文件行号（省掉 PDB 解析）
+            StackTrace st = new StackTrace(false);
             var methods = st.GetFrames();
             var isAsync = UtilMethods.IsAnyAsyncMethod(methods);
             if (methods.Length>=0) 
