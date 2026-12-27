@@ -15,16 +15,21 @@ namespace SqlSugar.SonnetDB
         public override DbFastestProperties DbFastestProperties { get; set; } =
             new DbFastestProperties { IsMerge = true };
 
+        private SonnetDBBulkScope? Bulk => (Context.Ado as SonnetDBProvider)?.Bulk;
+        private bool KeepIdentity => Bulk?.OffIdentity ?? DbFastestProperties.IsOffIdentity;
+
         public async Task<int> ExecuteBulkCopyAsync(DataTable table)
         {
             if (table.Rows.Count == 0) return 0;
             var builder = Context.Queryable<object>().SqlBuilder;
             var columns = table.Columns.Cast<DataColumn>()
-                .Where(column => isStaging || DbFastestProperties.IsOffIdentity || !FastEntityInfo.Columns.Any(entity =>
+                .Where(column => isStaging || KeepIdentity || !FastEntityInfo.Columns.Any(entity =>
                     entity.IsIdentity && string.Equals(entity.DbColumnName, column.ColumnName, StringComparison.OrdinalIgnoreCase)))
                 .ToArray();
             var names = string.Join(",", columns.Select(column => builder.GetTranslationColumnName(column.ColumnName)));
-            var batchSize = DbFastestProperties.BatchSize > 0 ? DbFastestProperties.BatchSize : 1000;
+            var batchSize = Bulk?.BatchSize ?? DbFastestProperties.BatchSize;
+            if (batchSize <= 0) batchSize = 1000;
+            var ignoreDuplicates = Bulk?.IgnoreInsertError ?? DbFastestProperties.IsIgnoreInsertError;
             var result = 0;
             try
             {
@@ -46,7 +51,7 @@ namespace SqlSugar.SonnetDB
                     result += await Context.Ado.ExecuteCommandAsync(
                         "INSERT INTO " + builder.GetTranslationTableName(table.TableName) +
                         " (" + names + ") VALUES " + string.Join(",", rows) +
-                        (DbFastestProperties.IsIgnoreInsertError ? " ON CONFLICT DO NOTHING" : ""), parameters.ToArray());
+                        (ignoreDuplicates ? " ON CONFLICT DO NOTHING" : ""), parameters.ToArray());
                 }
                 return result;
             }
@@ -101,7 +106,7 @@ namespace SqlSugar.SonnetDB
             var builder = Context.Queryable<object>().SqlBuilder;
             var result = await UpdateByTempAsync(tableName, table.TableName, updateColumns, whereColumns);
             var columns = table.Columns.Cast<DataColumn>()
-                .Where(column => DbFastestProperties.IsOffIdentity || !entityInfo.Columns.Any(entity => entity.IsIdentity &&
+                .Where(column => KeepIdentity || !entityInfo.Columns.Any(entity => entity.IsIdentity &&
                     string.Equals(entity.DbColumnName, column.ColumnName, StringComparison.OrdinalIgnoreCase))).ToArray();
             var names = string.Join(",", columns.Select(column => builder.GetTranslationColumnName(column.ColumnName)));
             var values = string.Join(",", columns.Select(column => "TE." + builder.GetTranslationColumnName(column.ColumnName)));

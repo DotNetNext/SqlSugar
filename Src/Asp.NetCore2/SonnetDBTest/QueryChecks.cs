@@ -11,8 +11,12 @@ public static class QueryChecks
         const string json = "{\"present\":null,\"text\":\"hello\",\"values\":[1,2]}";
         db.Insertable(Enumerable.Range(1, 4).Select(id => new Record
         {
-            Id = id, Group = id % 2, Text = " abc" + id + " ", Number = id,
-            At = start, Json = json
+            Id = id,
+            Group = id % 2,
+            Text = " abc" + id + " ",
+            Number = id,
+            At = start,
+            Json = json
         }).ToList()).ExecuteCommand();
 
         var takeSql = db.Queryable<Record>()
@@ -21,6 +25,12 @@ public static class QueryChecks
         Ensure(takeSql.Contains("LIMIT 5", StringComparison.OrdinalIgnoreCase),
             "Subquery Take(n) must preserve the requested limit.");
 
+        var emptyTake = db.Queryable<Record>()
+            .Where(row => SqlFunc.Subqueryable<Record>().Where(inner => inner.Id > 0).Take(0).Any())
+            .ToSql().Key;
+        Ensure(emptyTake.Contains("LIMIT 0", StringComparison.OrdinalIgnoreCase),
+            "Subquery Take(0) must not fall back to LIMIT 1.");
+
         var partition = db.Queryable<Record>().PartitionBy(row => row.Group).OrderBy(row => row.Id).Take(1).ToList();
         Ensure(partition.Select(row => row.Id).OrderBy(id => id).SequenceEqual(new[] { 1, 2 }), "PartitionBy must return the first row of each group.");
         Ensure(db.Queryable<Record>().PartitionBy(row => row.Group).OrderBy(row => row.Id).Take(1).ToPageList(2, 1).Single().Id == 2,
@@ -28,15 +38,19 @@ public static class QueryChecks
 
         var text = db.Queryable<Record>().Where(row => row.Id == 1).Select(row => new
         {
-            Position = SqlFunc.CharIndexNew(row.Text, "abc"), Missing = SqlFunc.CharIndexNew(row.Text, "missing"),
-            Trimmed = row.Text.Trim(), Length = row.Text.Length, Part = row.Text.Substring(1, 3)
+            Position = SqlFunc.CharIndexNew(row.Text, "abc"),
+            Missing = SqlFunc.CharIndexNew(row.Text, "missing"),
+            Trimmed = row.Text.Trim(),
+            Length = row.Text.Length,
+            Part = row.Text.Substring(1, 3)
         }).Single();
         Ensure(text.Position == 2 && text.Missing == 0 && text.Trimmed == "abc1" && text.Length == 6 && text.Part == "abc",
             "String positions, missing matches and substring offsets must follow SqlSugar semantics.");
 
         var dates = db.Queryable<Record>().Where(row => row.Id == 1).Select(row => new
         {
-            Added = SqlFunc.DateAdd(row.At, 1, DateType.Day), Difference = SqlFunc.DateDiff(DateType.Day, row.At, end)
+            Added = SqlFunc.DateAdd(row.At, 1, DateType.Day),
+            Difference = SqlFunc.DateDiff(DateType.Day, row.At, end)
         }).Single();
         Ensure(dates.Added == start.AddDays(1) && dates.Difference == 2,
             "Date arithmetic must preserve the time of day when returned as DateTime.");
@@ -92,7 +106,8 @@ public static class QueryChecks
                     _ => insert.ExecuteReturnBigIdentityAsync().GetAwaiter().GetResult()
                 };
                 Ensure(identity == index + 1 && !string.IsNullOrWhiteSpace(diffLog?.Sql) && diffLog?.Parameters?.Length > 0
-                    && diffLog.AfterData?.Count == 1,
+                    && diffLog.AfterData?.Count == 1
+                    && Convert.ToInt64(diffLog.AfterData.Single().Columns.Single(column => column.IsPrimaryKey).Value) == identity,
                     "Identity difference logs must query the inserted row with its native key type and retain SQL and parameters.");
             }
         }

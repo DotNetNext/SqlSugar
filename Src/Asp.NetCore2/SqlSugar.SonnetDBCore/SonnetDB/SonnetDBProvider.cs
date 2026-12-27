@@ -10,6 +10,15 @@ namespace SqlSugar.SonnetDB
 {
     public sealed class SonnetDBProvider : AdoProvider
     {
+        internal SonnetDBBulkScope? Bulk { get; set; }
+
+        // Fastest calls Close on a failed list update/merge. The scope owns cleanup,
+        // including any connection it opened, but never the caller's transaction.
+        public override void Close()
+        {
+            if (Bulk == null) base.Close();
+        }
+
         private bool captureReaderOutputs;
         private (SugarParameter Target, IDataParameter Source)[] readerOutputs = [];
 
@@ -22,7 +31,7 @@ namespace SqlSugar.SonnetDB
             try
             {
                 var reader = (DbDataReader)base.GetDataReader(sql, parameters);
-                return new SonnetDBOutputDataReader(reader, readerOutputs);
+                return new SonnetDBDataReader(reader, readerOutputs);
             }
             finally
             {
@@ -40,7 +49,7 @@ namespace SqlSugar.SonnetDB
             try
             {
                 var reader = (DbDataReader)await base.GetDataReaderAsync(sql, parameters).ConfigureAwait(false);
-                return new SonnetDBOutputDataReader(reader, readerOutputs);
+                return new SonnetDBDataReader(reader, readerOutputs);
             }
             finally
             {

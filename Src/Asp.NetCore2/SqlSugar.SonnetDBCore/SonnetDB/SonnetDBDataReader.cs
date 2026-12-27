@@ -7,9 +7,9 @@ using System.Threading.Tasks;
 
 namespace SqlSugar.SonnetDB;
 
-/// <summary>在原生读取器成功关闭后，向本次调用冻结的 SugarParameter 写回输出。</summary>
-internal sealed class SonnetDBOutputDataReader(
-    DbDataReader inner, (SugarParameter Target, IDataParameter Source)[] outputs) : DbDataReader
+/// <summary>按目标列适配 TIME，并在原生读取器成功关闭后写回本次调用的输出参数。</summary>
+internal sealed class SonnetDBDataReader(
+    DbDataReader inner, (SugarParameter Target, IDataParameter Source)[] outputs, bool[]? timeSpanColumns = null) : DbDataReader
 {
     private bool failed;
     private int closed;
@@ -18,8 +18,8 @@ internal sealed class SonnetDBOutputDataReader(
     public override bool HasRows => inner.HasRows;
     public override bool IsClosed => inner.IsClosed;
     public override int RecordsAffected => inner.RecordsAffected;
-    public override object this[int ordinal] => inner[ordinal];
-    public override object this[string name] => inner[name];
+    public override object this[int ordinal] => GetValue(ordinal);
+    public override object this[string name] => GetValue(GetOrdinal(name));
     public override bool GetBoolean(int ordinal) => inner.GetBoolean(ordinal);
     public override byte GetByte(int ordinal) => inner.GetByte(ordinal);
     public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length) => inner.GetBytes(ordinal, dataOffset, buffer, bufferOffset, length);
@@ -30,7 +30,7 @@ internal sealed class SonnetDBOutputDataReader(
     public override decimal GetDecimal(int ordinal) => inner.GetDecimal(ordinal);
     public override double GetDouble(int ordinal) => inner.GetDouble(ordinal);
     public override IEnumerator GetEnumerator() => new DbEnumerator(this, false);
-    public override Type GetFieldType(int ordinal) => inner.GetFieldType(ordinal);
+    public override Type GetFieldType(int ordinal) => timeSpanColumns?[ordinal] == true ? typeof(TimeSpan) : inner.GetFieldType(ordinal);
     public override float GetFloat(int ordinal) => inner.GetFloat(ordinal);
     public override Guid GetGuid(int ordinal) => inner.GetGuid(ordinal);
     public override short GetInt16(int ordinal) => inner.GetInt16(ordinal);
@@ -40,8 +40,17 @@ internal sealed class SonnetDBOutputDataReader(
     public override int GetOrdinal(string name) => inner.GetOrdinal(name);
     public override DataTable? GetSchemaTable() => inner.GetSchemaTable();
     public override string GetString(int ordinal) => inner.GetString(ordinal);
-    public override object GetValue(int ordinal) => inner.GetValue(ordinal);
-    public override int GetValues(object[] values) => inner.GetValues(values);
+    public override object GetValue(int ordinal) => BindTime(ordinal, inner.GetValue(ordinal));
+    public override int GetValues(object[] values)
+    {
+        var count = inner.GetValues(values);
+        if (timeSpanColumns != null)
+            for (int i = 0; i < count; i++)
+                values[i] = BindTime(i, values[i]);
+        return count;
+    }
+    private object BindTime(int ordinal, object value) =>
+        timeSpanColumns?[ordinal] == true && value is TimeOnly time ? time.ToTimeSpan() : value;
     public override bool IsDBNull(int ordinal) => inner.IsDBNull(ordinal);
     public override bool Read()
     {
@@ -83,7 +92,7 @@ internal sealed class SonnetDBOutputDataReader(
     }
     private void Publish()
     {
-        if (failed) return;
+        if (failed || outputs.Length == 0) return;
         object[] values = new object[outputs.Length];
         for (int index = 0; index < outputs.Length; index++) values[index] = outputs[index].Source.Value ?? DBNull.Value;
         for (int index = 0; index < outputs.Length; index++) outputs[index].Target.Value = values[index];

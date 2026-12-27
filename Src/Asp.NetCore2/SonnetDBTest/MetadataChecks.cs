@@ -18,6 +18,10 @@ public static class MetadataChecks
                db.Queryable<TimeOnlyRecord>().InSingle(2).At == null,
             "Nullable TIME values must remain null.");
 
+        var times = db.Queryable<TimeSpanRecord>().OrderBy(row => row.Id).ToListAsync().GetAwaiter().GetResult();
+        Ensure(times[0].At == TimeSpan.FromHours(8.5) && times[1].At == null,
+            "Async TIME materialization must preserve nullable TimeSpan values.");
+
         db.Ado.ExecuteCommand("CREATE TABLE metadata_defaults (" +
             "Id INT DEFAULT 5000000000 NOT NULL, " +
             "Number FLOAT DEFAULT 1.23456789012345, " +
@@ -36,10 +40,39 @@ public static class MetadataChecks
             "DbFirst must preserve the JSON attribute when metadata uses upper case type names.");
         CompileAndCheckDefaults(generated);
 
-        db.Ado.ExecuteCommand("CREATE TABLE metadata_datetime2 (Id INT, At DATETIME2 NOT NULL, PRIMARY KEY(Id))");
+        var custom = db.DbFirst.Where("metadata_defaults").IsCreateDefaultValue()
+            .FormatPropertyName(name => "Mapped" + name)
+            .SettingConstructorTemplate(_ => "this.{PropertyName} = {DefaultValue};\n")
+            .CreatedReplaceClassString(source => source.Replace("MappedAmount", "CustomAmount"))
+            .ToClassStringList().Single().Value;
+        Ensure(custom.Contains("this.CustomAmount = decimal.Parse(", StringComparison.Ordinal) &&
+               !custom.Contains("<SonnetDB.Default:", StringComparison.Ordinal),
+            "DbFirst defaults must compose with custom names, templates and the final class callback.");
+
+        db.Ado.ExecuteCommand("CREATE TABLE metadata_datetime2 (Id INT, At DATETIME2 NOT NULL, OptionalAt DATETIME2, PRIMARY KEY(Id))");
         var precise = db.DbFirst.Where("metadata_datetime2").ToClassStringList("MetadataDateTime2").Single().Value;
-        Ensure(precise.Contains("DateTime At", StringComparison.Ordinal),
+        Ensure(precise.Contains("DateTime At", StringComparison.Ordinal) &&
+               precise.Contains("DateTime? OptionalAt", StringComparison.Ordinal),
             "DbFirst must map DATETIME2 metadata to DateTime.");
+    }
+
+    public static void DropPrimaryKey(SqlSugarClient db)
+    {
+        db.Ado.ExecuteCommand("CREATE TABLE metadata_key (Id INT NOT NULL, Name STRING NOT NULL)");
+        db.Ado.ExecuteCommand("ALTER TABLE metadata_key ADD CONSTRAINT custom_key PRIMARY KEY (Id)");
+        db.Ado.ExecuteCommand("INSERT INTO metadata_key (Id,Name) VALUES (1,'preserved')");
+        Ensure(db.DbMaintenance.GetColumnInfosByTableName("metadata_key", false).Any(column => column.IsPrimarykey),
+            "Missing primary key before migration.");
+        db.CodeFirst.InitTables<UnkeyedRecord>();
+        Ensure(!db.DbMaintenance.GetColumnInfosByTableName("metadata_key", false).Any(column => column.IsPrimarykey) &&
+            db.Queryable<UnkeyedRecord>().Single().Name == "preserved", "CodeFirst did not drop the named key safely.");
+    }
+
+    [SugarTable("metadata_key")]
+    public class UnkeyedRecord
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
     }
 
     private static void CompileAndCheckDefaults(string generated)

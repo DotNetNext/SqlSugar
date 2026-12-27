@@ -562,7 +562,7 @@ namespace SqlSugar
             }
             return result;
         }
-        protected virtual string GetPropertyTypeConvert(DbColumnInfo item)
+        private string GetPropertyTypeConvert(DbColumnInfo item)
         {
             var convertString = GetProertypeDefaultValue(item);
             if (convertString == "DateTime.Now" || convertString == null)

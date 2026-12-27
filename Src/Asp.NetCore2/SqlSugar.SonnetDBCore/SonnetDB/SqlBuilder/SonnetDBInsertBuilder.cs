@@ -21,25 +21,21 @@ namespace SqlSugar.SonnetDB
             }
 
             var rows = DbColumnInfoList.GroupBy(column => column.TableId).ToList();
-            if (rows.Count == 0 || rows.All(row => row.Count() == 0))
+            if (rows.Count == 0)
             {
-                var rowCount = Math.Max(DefaultValueRowCount, rows.Count);
-                if (rowCount > 1)
+                var statement = "INSERT INTO " + GetTableNameString;
+                if (DefaultValueRowCount > 1)
                 {
-                    var defaultColumn = EntityInfo?.Columns.FirstOrDefault(column => !column.IsIdentity && !column.IsIgnore);
-                    if (defaultColumn != null)
-                    {
-                        var columnName = Builder.GetTranslationColumnName(defaultColumn.DbColumnName);
-                        var values = string.Join(",", Enumerable.Repeat("(DEFAULT)", rowCount));
-                        var batch = "INSERT INTO " + GetTableNameString + " (" + columnName + ") VALUES " + values;
-                        return IsReturnIdentity ? batch + " RETURNING $PrimaryKey" : batch;
-                    }
+                    // A single RETURNING clause must cover every input, including identity-only tables.
+                    var column = EntityInfo.Columns.First(item => !item.IsIgnore);
+                    var name = Builder.GetTranslationColumnName(column.DbColumnName);
+                    statement += " (" + name + ") VALUES " + string.Join(",", Enumerable.Repeat("(DEFAULT)", DefaultValueRowCount));
                 }
-                var statement = "INSERT INTO " + GetTableNameString + " DEFAULT VALUES";
-                if (IsReturnIdentity) statement += " RETURNING $PrimaryKey";
-                return rowCount <= 1
-                    ? statement
-                    : string.Join(";", Enumerable.Repeat(statement, rowCount));
+                else
+                {
+                    statement += " DEFAULT VALUES";
+                }
+                return IsReturnIdentity ? statement + " RETURNING $PrimaryKey" : statement;
             }
             var columns = string.Join(",", rows.First().Select(column => Builder.GetTranslationColumnName(column.DbColumnName)));
             if (rows.Count == 1)

@@ -1,20 +1,33 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace SqlSugar.SonnetDB
 {
     public class SonnetDBCodeFirst : CodeFirstProvider
     {
-        protected override string GetPrimaryKeyConstraintName(string tableName, string columnName)
+        private bool hasCompositeKey;
+
+        protected override void ConvertColumns(List<DbColumnInfo> dbColumns)
         {
-            var columns = Context.DbMaintenance.GetColumnInfosByTableName(tableName, false);
-            string canonical = columns.FirstOrDefault()?.TableName ?? tableName;
+            base.ConvertColumns(dbColumns);
+            hasCompositeKey |= dbColumns.Count(column => column.IsPrimarykey) > 1;
+        }
+
+        protected override void KeyAction(EntityColumnInfo item, DbColumnInfo dbColumn, out bool pkDiff, out bool idEntityDiff)
+        {
+            base.KeyAction(item, dbColumn, out pkDiff, out idEntityDiff);
+            if (hasCompositeKey || !pkDiff || idEntityDiff || !dbColumn.IsPrimarykey)
+                return;
+
+            // Only CodeFirst's single-key removal needs the catalog name. Explicit DropConstraint stays literal.
             var names = Context.Ado.SqlQuery<string>(
                 "SELECT constraint_name FROM information_schema.table_constraints WHERE table_name=@table AND constraint_type='PRIMARY KEY'",
-                new SugarParameter("@table", canonical));
+                new SugarParameter("@table", dbColumn.TableName));
             if (names.Count != 1)
                 throw new InvalidOperationException("Expected one native SonnetDB primary constraint name.");
-            return names[0];
+            Context.DbMaintenance.DropConstraint(dbColumn.TableName, names[0]);
+            pkDiff = false;
         }
 
         protected override void ChangeKey(EntityInfo entityInfo, string tableName, EntityColumnInfo item)
@@ -34,6 +47,7 @@ namespace SqlSugar.SonnetDB
                 }
             }
 
+            hasCompositeKey = entityInfo.Columns.Count(column => !column.IsIgnore && column.IsPrimarykey) > 1;
             base.ExistLogic(entityInfo);
         }
 

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
+using System.Data.Common;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace SqlSugar.SonnetDB
 {
@@ -31,6 +34,42 @@ namespace SqlSugar.SonnetDB
                     ? externalMappings.Union(MappingTypesConst).ToList()
                     : MappingTypesConst;
             }
+        }
+
+        public override List<T> DataReaderToList<T>(Type type, IDataReader dataReader) =>
+            base.DataReaderToList<T>(type, BindTime(type, dataReader));
+
+        public override Task<List<T>> DataReaderToListAsync<T>(Type type, IDataReader dataReader) =>
+            base.DataReaderToListAsync<T>(type, BindTime(type, dataReader));
+
+        public override List<T> DataReaderToListNoUsing<T>(Type type, IDataReader dataReader) =>
+            base.DataReaderToListNoUsing<T>(type, BindTime(type, dataReader));
+
+        public override Task<List<T>> DataReaderToListNoUsingAsync<T>(Type type, IDataReader dataReader) =>
+            base.DataReaderToListNoUsingAsync<T>(type, BindTime(type, dataReader));
+
+        private IDataReader BindTime(Type type, IDataReader reader)
+        {
+            if (reader is not DbDataReader dbReader) return reader;
+
+            // Keep the driver's TimeOnly for raw readers, DataTable and TimeOnly properties.
+            bool[]? convert = null;
+            for (var i = 0; i < reader.FieldCount; i++)
+            {
+                if (reader.GetFieldType(i) != typeof(TimeOnly)) continue;
+                var target = type;
+                if (type.IsClass && type != typeof(string) && !type.IsArray)
+                {
+                    var name = reader.GetName(i);
+                    target = Context.EntityMaintenance.GetEntityInfo(type).Columns.FirstOrDefault(column =>
+                        string.Equals(column.DbColumnName ?? column.PropertyName, name, StringComparison.OrdinalIgnoreCase))
+                        ?.PropertyInfo?.PropertyType;
+                }
+                if (target != typeof(TimeSpan) && target != typeof(TimeSpan?)) continue;
+                convert ??= new bool[reader.FieldCount];
+                convert[i] = true;
+            }
+            return convert == null ? reader : new SonnetDBDataReader(dbReader, [], convert);
         }
 
         public override string GetDbTypeName(string csharpTypeName)

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using SqlSugar;
+using SqlSugar.SonnetDB;
 
 Console.OutputEncoding = new System.Text.UTF8Encoding(false);
 foreach (var name in new[] { "SonnetDB.Core", "SonnetDB.Data", "SonnetDB.Protocol", "SqlSugar", "SqlSugar.SonnetDBCore" })
@@ -56,7 +57,10 @@ try
 
     var records = Enumerable.Range(1, 10000).Select(id => new BulkRecord
     {
-        Id = id, Name = "设备-" + id, Amount = id + 0.1234m, Enabled = id % 2 == 0
+        Id = id,
+        Name = "设备-" + id,
+        Amount = id + 0.1234m,
+        Enabled = id % 2 == 0
     }).ToList();
 
     Check("Feature10：一万行 Insertable 多值插入", () =>
@@ -129,21 +133,28 @@ try
         {
             new() { Name = "新自增-A" }, new() { Name = "新自增-B" }
         }, ["Name"], ["Name"]) == 2, "重复默认自增值妨碍合并");
-        Assert(db.Fastest<IdentityRecord>().OffIdentity().BulkCopy(new List<IdentityRecord>
+        using (db.UseSonnetDBBulk(offIdentity: true))
         {
-            new() { Id = 100, Name = "显式自增值" }
-        }) == 1 && db.Queryable<IdentityRecord>().InSingle(100).Name == "显式自增值", "OffIdentity 未传递");
+            Assert(db.Fastest<IdentityRecord>().BulkCopy(new List<IdentityRecord>
+            {
+                new() { Id = 100, Name = "显式自增值" }
+            }) == 1, "显式自增值插入行数错误");
+        }
+        Assert(db.Queryable<IdentityRecord>().InSingle(100).Name == "显式自增值", "OffIdentity 未传递");
     });
 
     Check("Fastest BatchSize 与重复键忽略", () =>
     {
         var batch = Enumerable.Range(20001, 25).Select(id => new BulkRecord { Id = id, Name = "batch" }).ToList();
         statements.Clear();
-        Assert(db.Fastest<BulkRecord>().AS("fast_records").BatchSize(10).BulkCopy(batch) == 25, "小批次插入失败");
+        using (db.UseSonnetDBBulk(batchSize: 10))
+            Assert(db.Fastest<BulkRecord>().AS("fast_records").BulkCopy(batch) == 25, "小批次插入失败");
         Assert(CountCommands("INSERT") == 3, "BatchSize 未传递");
-        Assert(db.Fastest<BulkRecord>().AS("fast_records").IgnoreInsertError().BulkCopy(batch) == 0,
-            "重复键忽略影响行数错误");
+        using (db.UseSonnetDBBulk(ignoreInsertError: true))
+            Assert(db.Fastest<BulkRecord>().AS("fast_records").BulkCopy(batch) == 0, "重复键忽略影响行数错误");
     });
+
+    Check("Fastest 四阶段失败、调用方事务和设置恢复", () => BulkChecks.Run(db));
 
     Check("默认值插入与自增回写", () =>
     {
@@ -161,13 +172,26 @@ try
         Assert(identities.Count == 2 && identities.All(id => id > 0), "默认值批量自增回写错误");
     });
 
+    Check("仅自增列的默认插入与批量回写", () =>
+    {
+        db.Ado.ExecuteCommand("CREATE TABLE only_identity (Id INT AUTO_INCREMENT NOT NULL, PRIMARY KEY (Id))");
+        var first = db.Insertable(new OnlyIdentity()).ExecuteReturnBigIdentityAsync().GetAwaiter().GetResult();
+        statements.Clear();
+        var keys = db.Insertable(new[] { new OnlyIdentity(), new OnlyIdentity() }).ExecuteReturnPkList<long>();
+        Assert(first == 1 && keys.SequenceEqual(new long[] { 2, 3 }) && CountCommands("INSERT") == 1 &&
+            db.Queryable<OnlyIdentity>().Count() == 3,
+            "仅自增列的批量回写未保留所有主键");
+    });
+
     Check("分页、字符串、类型转换与集合查询", () =>
     {
         var page = db.Queryable<BulkRecord>().OrderBy(it => it.Id).Skip(20).Take(10).ToList();
         Assert(page.Count == 10 && page[0].Id == 21, "分页错误");
         var projection = db.Queryable<BulkRecord>().Where(it => it.Id == 1).Select(it => new
         {
-            Length = it.Name.Length, Name = it.Name.Replace("更新", "设备"), Number = SqlFunc.ToInt32(it.Id)
+            Length = it.Name.Length,
+            Name = it.Name.Replace("更新", "设备"),
+            Number = SqlFunc.ToInt32(it.Id)
         }).Single();
         Assert(projection.Length > 0 && projection.Name == "设备-1" && projection.Number == 1, "原生函数映射错误");
         Assert(db.UnionAll(db.Queryable<BulkRecord>().Where(it => it.Id == 1),
@@ -210,6 +234,7 @@ try
     if (args.Contains("--check-capabilities"))
     {
         Check("完整性：基类 CodeFirst 的事务 DDL", () => db.CodeFirst.InitTables<CodeFirstRecord>());
+        Check("完整性：CodeFirst 按目录名移除主键", () => MetadataChecks.DropPrimaryKey(db));
         Check("完整性：ADO 多语句和多个结果集", () =>
             Assert(db.Ado.GetDataSetAll("SELECT 1 AS value; SELECT 2 AS value").Tables.Count == 2, "缺少结果集"));
         Check("完整性：原生临时表", () => db.Ado.ExecuteCommand(
@@ -251,7 +276,11 @@ try
         {
             db.DbMaintenance.AddColumn("precision_records", new DbColumnInfo
             {
-                DbColumnName = "Fee", DataType = "DECIMAL", Length = 12, DecimalDigits = 2, IsNullable = true
+                DbColumnName = "Fee",
+                DataType = "DECIMAL",
+                Length = 12,
+                DecimalDigits = 2,
+                IsNullable = true
             });
             var column = db.DbMaintenance.GetColumnInfosByTableName("precision_records", false).Single(it => it.DbColumnName == "Fee");
             Assert(column.Length == 12 && column.DecimalDigits == 2, "ALTER DECIMAL(p,s) 丢失精度声明（SonnetDB #241）");
@@ -300,6 +329,13 @@ public class IdentityRecord
     [SugarColumn(IsPrimaryKey = true, IsIdentity = true)]
     public int Id { get; set; }
     public string Name { get; set; } = "";
+}
+
+[SugarTable("only_identity")]
+public class OnlyIdentity
+{
+    [SugarColumn(IsPrimaryKey = true, IsIdentity = true)]
+    public long Id { get; set; }
 }
 
 [SugarTable("default_records")]

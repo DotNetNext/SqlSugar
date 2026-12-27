@@ -1,6 +1,6 @@
 # SonnetDB 与 SqlSugar 适配
 
-验证日期为 2026-12-10。适配依赖公开 NuGet `SonnetDB 5.2.0`，目标框架为 `net10.0`。本次使用公开包重新执行 `SonnetDBTest --check-capabilities`，并保留 5.0.0 三协议审计作为历史证据。候选包、公开包、上游合入和真实部署仍分别记录。
+验证日期为 2026-12-27。适配依赖公开 NuGet `SonnetDB 5.2.0`，目标框架为 `net10.0`。本次使用公开包重新执行 `SonnetDBTest --check-capabilities`，并保留 5.0.0 三协议审计作为历史证据。候选包、公开包、上游合入和真实部署仍分别记录。
 
 ## 适配原则
 
@@ -8,21 +8,18 @@ SonnetDB 是 SqlSugar 的一个数据库提供程序。适配层实现连接、�
 
 数据库已经提供的能力通过现有 SqlSugar 公开入口直接使用。适配层不添加能力白名单，不把已支持的入口提前拒绝，不复制数据库解析器，不改调用方事务边界，也不把逐行执行当作批量实现。
 
-## SqlSugar 公共代码接缝
+## 与 SqlSugar 主库的边界
 
-相对上游 `DotNetNext/SqlSugar:master`，本 PR 只保留 SonnetDB 所需的兼容接缝。
+按[维护者的要求](https://github.com/DotNetNext/SqlSugar/pull/1457#issuecomment-8110618910)，以 [IoTDB 接入提交 edddd444a](https://github.com/DotNetNext/SqlSugar/commit/edddd444a5f3f5b26e292ad082a5a99914676c1f) 为基线。主库仅新增两处注册。
 
-| 文件 | 兼容用途 |
+| 文件 | 变动 |
 | --- | --- |
-| `Enum/DbType.cs` | 注册 `DbType.SonnetDB`。 |
-| `Abstract/SugarProvider/SqlSugarAccessory.cs` | 按现有外置 provider 机制加载 `SqlSugar.SonnetDBCore`。 |
-| `Abstract/CodeFirstProvider/CodeFirstProvider.cs` | 提供受保护的主键约束名钩子，由 SonnetDB 使用真实约束目录名。 |
-| `Abstract/DbFirstProvider/DbFirstProvider.cs` | 提供受保护的默认值类型转换钩子，由 SonnetDB 处理原生类型。 |
-| `Abstract/FastestProvider/Private.cs` | 仅向 SonnetDB FastBuilder 转发已有的 `IsOffIdentity`、`BatchSize` 和 `IsIgnoreInsertError`。 |
-| `Abstract/InsertableProvider/InsertableHelper.cs` | 在差异日志查询中为 SonnetDB 绑定实际主键类型。 |
-| `Utilities/UtilMethods.cs` | 补齐 `TimeOnly` 与 `TimeSpan` 的既有读回转换路径。 |
+| `Enum/DbType.cs` | 在 IoTDB 后追加 `SonnetDB`，保留上游枚举值。 |
+| `Abstract/SugarProvider/SqlSugarAccessory.cs` | 按外置提供程序机制加载 `SqlSugar.SonnetDBCore`。 |
 
-这些改动没有新增 SqlSugar 公共接口，也没有修改其他 provider 的 SQL 生成、事务、分页、表达式或执行流程。
+**从旧版 fork 升级时请检查数字配置。** 旧版 SonnetDB 使用的 34 已由上游分配给 IoTDB，当前 SonnetDB 为 35。建议使用 `DbType.SonnetDB` 并重新编译使用旧枚举常量的应用。只迁移明确属于旧 SonnetDB 的数字配置。
+
+提供程序与测试项目独立构建，`SqlSugarCore.sln` 保持上游版本。单主键移除通过 CodeFirst 的 `KeyAction` 查询实际约束名。DbFirst 通过构造函数模板和类生成回调处理默认值。插入差异日志的条件参数按实体列类型绑定。TIME 仅在绑定到 TimeSpan 时转换，原生读取器和 DataTable 保留 TimeOnly。
 
 ## 批量写入
 
@@ -34,15 +31,32 @@ SonnetDB 是 SqlSugar 的一个数据库提供程序。适配层实现连接、�
 | `Fastest.BulkUpdate` | 工作表批量导入后单条 `UPDATE ... FROM` | 实际更新一万行 |
 | `Fastest.BulkMerge` | 集合 `UPDATE` 后 `INSERT ... SELECT ... WHERE NOT EXISTS` | 插入和更新结果一致 |
 
-命令计数、影响行数、读回值、部分列、自增键、复合键、`OffIdentity`、`BatchSize`、重复键忽略和事务回滚均由 `SonnetDBTest` 覆盖。批内循环只用于构造 SQL 和参数，每批只执行一次数据库命令。
+普通集合写入继续使用 `db.Fastest<T>()`。上游 Fastest 对外置提供程序不转发 `BatchSize()`、`OffIdentity()` 和 `IgnoreInsertError()`。使用这些选项或需要在失败后继续操作调用方事务时，请在同一个客户端上用 `UseSonnetDBBulk` 包住一次操作。
 
-批量失败时的连接关闭、调用方事务和客户端设置由 SqlSugar 共享的 `FastestProvider` 管理。相关审查意见仍待上游处理。
+```csharp
+using SqlSugar.SonnetDB;
+
+using (db.UseSonnetDBBulk(batchSize: 1000, offIdentity: true, ignoreInsertError: true))
+{
+    await db.Fastest<Order>().BulkCopyAsync(orders);
+}
+
+using (db.UseSonnetDBBulk())
+{
+    await db.Fastest<Order>().BulkUpdateAsync(changes);
+}
+```
+
+`batchSize` 为 0 时默认每批 1000 行。`offIdentity` 保留显式自增列值，`ignoreInsertError` 对批量插入使用 `ON CONFLICT DO NOTHING`，其他错误照常抛出。异步操作须在块内等待完成。同一连接不支持嵌套使用。
+
+退出时恢复自动关闭、主从分离和日志开关，只关闭本次打开且没有事务的连接。事务的提交和回滚由调用方决定。未使用该扩展时，批量失败仍沿用上游 Fastest 的连接和设置处理逻辑。
 
 ## 完整性检查
 
-公开 `SonnetDB 5.2.0` 包上的 `--check-capabilities` 通过以下合同。
+Windows 嵌入式运行公开 `SonnetDB 5.2.0` 包，`--check-capabilities` 通过 19 组功能和 9 组能力检查。覆盖范围包括以下项目。
 
-- 基类 CodeFirst 的事务 DDL
+- 基类 CodeFirst 的事务 DDL、按实际约束名移除单主键并保留数据
+- 批量建临时表、装载、更新和删表四个阶段的注入失败，检查调用方事务、设置恢复与后续重试
 - ADO 多语句与 `NextResult`
 - 原生会话临时表与 CTAS
 - 事务行锁与 NOWAIT
@@ -51,14 +65,14 @@ SonnetDB 是 SqlSugar 的一个数据库提供程序。适配层实现连接、�
 - 旧 `DATETIME` 对亚毫秒参数的明确拒绝
 - `ALTER DECIMAL(p,s)` 精度元数据
 - 子查询 `Take(n)` 限制值保真
-- 默认值插入、自增回写和批量默认值插入
+- 默认值插入、自增回写、仅自增列的多行 `DEFAULT` 和单条 `RETURNING`
 - DATETIME2 DbFirst 反向映射
 
 同一套公开包回归还通过维护接口、同步和异步自增键、分页、窗口、JSON、日期、字符串、复合键、关联更新、删除、DbFirst 模型编译和集合 DML 回滚。
 
 ## 三协议消费者证据
 
-SonnetDB 5.0.0 发布审计记录了 provider source `18f9df7ede7b575b6caba5f46bcc070a4da95784` 的三协议结果。2026-12-10 的 5.2.0 复核使用公开 NuGet 嵌入式入口，三协议消费者复验未在本轮执行。适配修复集中在 SonnetDB provider 的 SQL 生成、类型映射和公开包依赖。
+SonnetDB 5.0.0 发布审计记录了 provider source `18f9df7ede7b575b6caba5f46bcc070a4da95784` 的三协议结果。2026-12-27 的 5.2.0 复核使用公开 NuGet 嵌入式入口，三协议消费者复验未在本轮执行。适配修复集中在 SonnetDB provider 的 SQL 生成、类型映射和公开包依赖。
 
 | 协议 | 结果 |
 | --- | --- |
@@ -70,7 +84,7 @@ SonnetDB 5.0.0 发布审计记录了 provider source `18f9df7ede7b575b6caba5f46b
 
 ## 交付边界
 
-本 PR 已完成 SonnetDB 公开入口所需的适配和回归。SqlSugar 上游维护者仍需按其仓库流程将 PR 转为 Ready for review 并合入。该结论不扩展为所有 SqlSugar provider 的完整性承诺，也不替代上游合入后的发行版本验收。
+以上结果限本 PR 的 SonnetDB 外置提供程序和本地嵌入式回归。上游评审、合入、公开发行与部署各自独立验收。
 
 运行验证项目的命令如下。
 
