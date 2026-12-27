@@ -20,6 +20,9 @@ namespace SqlSugar.SonnetDB
 
         internal void TrackStagingTable(string tableName) => stagingTableName = tableName;
 
+        internal bool IsTrackedStagingTable(string tableName) =>
+            string.Equals(stagingTableName, tableName, StringComparison.OrdinalIgnoreCase);
+
         internal void ClearStagingTable(string tableName)
         {
             if (string.Equals(stagingTableName, tableName, StringComparison.OrdinalIgnoreCase))

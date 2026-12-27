@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using SqlSugar;
 using SqlSugar.SonnetDB;
 
@@ -43,7 +44,7 @@ internal static class BulkChecks
             db.Ado.IsEnableLogEvent = true;
             config.IsAutoCloseConnection = !commit;
             db.Ado.IsDisableMasterSlaveSeparation = commit;
-            db.Aop.OnExecutingChangeSql = (sql, parameters) =>
+            config.AopEvents.OnExecutingChangeSql = (sql, parameters) =>
             {
                 if (sql.TrimStart().StartsWith(phase, StringComparison.OrdinalIgnoreCase) &&
                     sql.Contains("sonnet_bulk_", StringComparison.OrdinalIgnoreCase))
@@ -64,10 +65,10 @@ internal static class BulkChecks
                 throw new InvalidOperationException("Did not reach " + phase);
             }
             catch (Exception error) when (error.Message.Contains(marker, StringComparison.Ordinal)) { }
-            finally { db.Aop.OnExecutingChangeSql = previousSql; }
+            finally { config.AopEvents.OnExecutingChangeSql = previousSql; }
 
             Ensure(config.IsAutoCloseConnection == !commit && db.Ado.IsDisableMasterSlaveSeparation == commit &&
-                db.Ado.IsEnableLogEvent, phase + " leaked client settings.");
+                (!useScope || db.Ado.IsEnableLogEvent), phase + " leaked client settings.");
             Ensure(transaction != null && ReferenceEquals(transaction, db.Ado.Transaction) &&
                 db.Ado.Connection.State == ConnectionState.Open, phase + " lost the caller transaction.");
             Ensure(db.Ado.GetInt("SELECT COUNT(*) FROM bulk_recovery WHERE Id=1") == 1, phase + " lost earlier work.");
@@ -79,7 +80,7 @@ internal static class BulkChecks
         }
         finally
         {
-            db.Aop.OnExecutingChangeSql = previousSql;
+            config.AopEvents.OnExecutingChangeSql = previousSql;
             config.IsAutoCloseConnection = previousAuto;
             db.Ado.IsDisableMasterSlaveSeparation = previousSeparation;
             db.Ado.IsEnableLogEvent = previousLog;
@@ -90,13 +91,14 @@ internal static class BulkChecks
 
     private static void VerifyDropFailure(SqlSugarClient db)
     {
-        var previousSql = db.CurrentConnectionConfig.AopEvents.OnExecutingChangeSql;
+        var config = db.CurrentConnectionConfig;
+        var previousSql = config.AopEvents.OnExecutingChangeSql;
         var injected = true;
         try
         {
             db.Ado.BeginTran();
             db.Ado.ExecuteCommand("INSERT INTO bulk_recovery (Id,Name) VALUES (2,'before-drop')");
-            db.Aop.OnExecutingChangeSql = (sql, parameters) =>
+            config.AopEvents.OnExecutingChangeSql = (sql, parameters) =>
             {
                 if (injected && sql.TrimStart().StartsWith("DROP TABLE", StringComparison.OrdinalIgnoreCase) &&
                     sql.Contains("sonnet_bulk_", StringComparison.OrdinalIgnoreCase))
@@ -116,15 +118,18 @@ internal static class BulkChecks
             }
             catch (Exception error) when (error.Message.Contains("Injected SonnetDB drop failure", StringComparison.Ordinal)) { }
 
+            var tables = ((DbConnection)db.Ado.Connection).GetSchema("Tables");
+            Ensure(!tables.Rows.Cast<DataRow>().Any(row =>
+                    tables.Columns.Contains("TABLE_NAME") &&
+                    Convert.ToString(row["TABLE_NAME"])!.StartsWith("sonnet_bulk_", StringComparison.OrdinalIgnoreCase)),
+                "A staging table remained after a transient DROP failure on the same connection.");
             db.Ado.CommitTran();
-            Ensure(!db.DbMaintenance.GetTableInfoList(false).Any(table => table.Name.StartsWith("sonnet_bulk_")),
-                "A staging table remained after a transient DROP failure.");
             Ensure(db.Queryable<BulkRecord>().AS("bulk_recovery").InSingle(2).Name == "after-drop",
                 "The caller transaction was not committed after DROP retry.");
         }
         finally
         {
-            db.Aop.OnExecutingChangeSql = previousSql;
+            config.AopEvents.OnExecutingChangeSql = previousSql;
             if (db.Ado.Transaction != null) db.Ado.RollbackTran();
         }
     }

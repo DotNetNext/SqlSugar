@@ -139,7 +139,11 @@ namespace SqlSugar.SonnetDB
                 .Where(column => KeepIdentity || !entityInfo.Columns.Any(entity => entity.IsIdentity &&
                     string.Equals(entity.DbColumnName, column.ColumnName, StringComparison.OrdinalIgnoreCase))).ToArray();
             if (columns.Length == 0)
+            {
+                ProtectCallerTransaction();
+                DropStagingOnFailure();
                 throw new InvalidOperationException("BulkMerge cannot generate identity values for an identity-only table. Use OffIdentity or provide a non-identity column.");
+            }
 
             var result = await UpdateByTempAsync(tableName, table.TableName, updateColumns, whereColumns);
             var names = string.Join(",", columns.Select(column => builder.GetTranslationColumnName(column.ColumnName)));

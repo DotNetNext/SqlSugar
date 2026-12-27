@@ -231,7 +231,7 @@ namespace SqlSugar.SonnetDB
             }
             catch
             {
-                if (Context.Ado is SonnetDBProvider failedProvider)
+                if (Context.Ado is SonnetDBProvider failedProvider && failedProvider.IsTrackedStagingTable(tableName))
                     failedProvider.PreserveCallerTransactionOnClose();
                 throw;
             }
@@ -301,7 +301,8 @@ namespace SqlSugar.SonnetDB
         private DataTable GetSchema(string collectionName, string? tableName = null, string? schemaName = null)
         {
             var connection = (DbConnection)Context.Ado.Connection;
-            var wasClosed = connection.State == ConnectionState.Closed;
+            var shouldClose = Context.CurrentConnectionConfig.IsAutoCloseConnection &&
+                connection.State == ConnectionState.Closed;
             try
             {
                 Context.Ado.CheckConnection();
@@ -311,7 +312,7 @@ namespace SqlSugar.SonnetDB
             }
             finally
             {
-                if (wasClosed && Context.Ado.Transaction == null && connection.State == ConnectionState.Open)
+                if (shouldClose && Context.Ado.Transaction == null && connection.State == ConnectionState.Open)
                     connection.Close();
             }
         }

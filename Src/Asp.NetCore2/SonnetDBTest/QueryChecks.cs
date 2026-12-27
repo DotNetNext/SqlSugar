@@ -7,6 +7,7 @@ public static class QueryChecks
         db.Ado.ExecuteCommand("CREATE TABLE query_records (\"Id\" INT, \"Group\" INT, \"Text\" STRING, \"Number\" INT, \"At\" DATETIME, \"Json\" JSON, PRIMARY KEY (\"Id\"))");
         db.Ado.ExecuteCommand("CREATE TABLE query_composite (\"A\" INT, \"B\" INT, \"Number\" INT, PRIMARY KEY (\"A\", \"B\"))");
         db.Ado.ExecuteCommand("CREATE TABLE dictionary_records (\"Id\" INT, \"FirstName\" STRING, \"LastName\" STRING, PRIMARY KEY (\"Id\"))");
+        db.Ado.ExecuteCommand("CREATE TABLE dictionary_defaults (\"Id\" INT AUTO_INCREMENT, \"FirstName\" STRING, PRIMARY KEY (\"Id\"))");
         var start = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
         var end = start.AddDays(2);
         const string json = "{\"present\":null,\"text\":\"hello\",\"values\":[1,2]}";
@@ -31,6 +32,15 @@ public static class QueryChecks
             && db.Queryable<DictionaryRecord>().InSingle(2).FirstName == null
             && db.Queryable<DictionaryRecord>().InSingle(2).LastName == "Lovelace",
             "Dictionary batch rows must align values by column name and use DEFAULT for missing columns.");
+
+        var emptyDictionaryRows = new[]
+        {
+            new Dictionary<string, object>(),
+            new Dictionary<string, object> { ["FirstName"] = "default-safe" }
+        };
+        Ensure(db.Insertable(emptyDictionaryRows).AS("dictionary_defaults").ExecuteCommand() == 2 &&
+               db.Ado.GetInt("SELECT COUNT(*) FROM dictionary_defaults") == 2,
+            "An empty dictionary row must remain an input row and use DEFAULT values.");
 
         var externalOrder = db.Queryable<Record>().SqlBuilder.QueryBuilder
             .GetExternalOrderBy("ORDER BY \"ExternalTable\".\"Id\" DESC");

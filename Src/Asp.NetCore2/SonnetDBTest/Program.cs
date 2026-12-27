@@ -159,6 +159,11 @@ try
 
     Check("默认值插入与自增回写", () =>
     {
+        var beforeNullInsert = db.Ado.GetInt("SELECT COUNT(*) FROM default_records");
+        var nullIdentity = db.Insertable(new[] { (DefaultRecord)null! }).ExecuteReturnIdentity();
+        Assert(nullIdentity == 0 && db.Ado.GetInt("SELECT COUNT(*) FROM default_records") == beforeNullInsert,
+            "A null insert placeholder must not create a DEFAULT VALUES row.");
+
         var record = new DefaultRecord();
         Assert(db.Insertable(record).IgnoreColumns(nameof(DefaultRecord.Name)).ExecuteCommandIdentityIntoEntity()
             && record.Id > 0, "默认值插入没有返回自增键");
@@ -185,13 +190,24 @@ try
         Assert(db.Fastest<OnlyIdentity>().BulkCopy(new[] { new OnlyIdentity(), new OnlyIdentity() }.ToList()) == 2 &&
             db.Queryable<OnlyIdentity>().Count() == 5, "Fastest 单自增列批量插入未使用 DEFAULT");
         var mergeRejected = false;
+        db.Ado.BeginTran();
+        var beforeRejectedMerge = 0;
         try
         {
+            db.Ado.ExecuteCommand("INSERT INTO only_identity DEFAULT VALUES");
+            beforeRejectedMerge = db.Ado.GetInt("SELECT COUNT(*) FROM only_identity");
             db.Fastest<OnlyIdentity>().BulkMerge(new List<OnlyIdentity> { new() { Id = 99 } }, ["Id"], ["Id"]);
         }
         catch (InvalidOperationException) { mergeRejected = true; }
-        Assert(mergeRejected && db.Queryable<OnlyIdentity>().Count() == 5,
-            "Identity-only BulkMerge must reject before changing the target.");
+        finally
+        {
+            if (mergeRejected)
+                db.Ado.CommitTran();
+            else if (db.Ado.Transaction != null)
+                db.Ado.RollbackTran();
+        }
+        Assert(mergeRejected && db.Queryable<OnlyIdentity>().Count() == beforeRejectedMerge,
+            "Identity-only BulkMerge must reject before changing the target and preserve the caller transaction.");
     });
 
     Check("分页、字符串、类型转换与集合查询", () =>
@@ -242,9 +258,25 @@ try
         Assert(tableInfo.Description == "table's note" && columnInfo.ColumnDescription == "column's note",
             "Table or column remarks containing apostrophes were not preserved.");
 
-        db.Close();
-        db.DbMaintenance.GetTableInfoList(false);
-        Assert(db.Ado.Connection.State == ConnectionState.Closed, "Metadata read leaked an auto-close connection.");
+        var previousAutoClose = db.CurrentConnectionConfig.IsAutoCloseConnection;
+        try
+        {
+            db.CurrentConnectionConfig.IsAutoCloseConnection = true;
+            db.Close();
+            db.DbMaintenance.GetTableInfoList(false);
+            Assert(db.Ado.Connection.State == ConnectionState.Closed,
+                "Metadata read leaked a connection when auto-close was enabled.");
+
+            db.CurrentConnectionConfig.IsAutoCloseConnection = false;
+            db.DbMaintenance.GetTableInfoList(false);
+            Assert(db.Ado.Connection.State == ConnectionState.Open,
+                "Metadata read closed a connection when auto-close was disabled.");
+        }
+        finally
+        {
+            db.Close();
+            db.CurrentConnectionConfig.IsAutoCloseConnection = previousAutoClose;
+        }
     });
     Check("DbFirst 默认值编译与 TIME 实体读回", () => MetadataChecks.Run(db));
 

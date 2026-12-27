@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Linq;
 using System.Text;
@@ -20,16 +21,34 @@ namespace SqlSugar.SonnetDB
                 DbColumnInfoList = DbColumnInfoList.Where(column => column.Value != null).ToList();
             }
 
-            var rows = DbColumnInfoList.GroupBy(column => column.TableId).ToList();
-            if (rows.Count == 0)
+            var groupedRows = DbColumnInfoList
+                .GroupBy(column => column.TableId)
+                .ToDictionary(group => group.Key, group => group.ToList());
+            var rowCount = Math.Max(DefaultValueRowCount,
+                groupedRows.Count == 0 ? 0 : groupedRows.Keys.Max() + 1);
+            var rows = Enumerable.Range(0, rowCount)
+                .Select(index => groupedRows.TryGetValue(index, out var row) ? row : new List<DbColumnInfo>())
+                .ToList();
+            var allColumns = rows.SelectMany(row => row)
+                .GroupBy(column => column.DbColumnName, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .ToList();
+            if (allColumns.Count == 0)
             {
                 var statement = "INSERT INTO " + GetTableNameString;
-                if (DefaultValueRowCount > 1)
+                if (rowCount > 1)
                 {
                     // A single RETURNING clause must cover every input, including identity-only tables.
-                    var column = EntityInfo.Columns.First(item => !item.IsIgnore);
-                    var name = Builder.GetTranslationColumnName(column.DbColumnName);
-                    statement += " (" + name + ") VALUES " + string.Join(",", Enumerable.Repeat("(DEFAULT)", DefaultValueRowCount));
+                    var column = EntityInfo?.Columns.FirstOrDefault(item => !item.IsIgnore);
+                    if (column != null)
+                    {
+                        var name = Builder.GetTranslationColumnName(column.DbColumnName);
+                        statement += " (" + name + ") VALUES " + string.Join(",", Enumerable.Repeat("(DEFAULT)", rowCount));
+                    }
+                    else
+                    {
+                        statement += " DEFAULT VALUES";
+                    }
                 }
                 else
                 {
@@ -37,12 +56,8 @@ namespace SqlSugar.SonnetDB
                 }
                 return IsReturnIdentity ? statement + " RETURNING $PrimaryKey" : statement;
             }
-            var allColumns = rows.SelectMany(row => row)
-                .GroupBy(column => column.DbColumnName, StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.First())
-                .ToList();
             var columns = string.Join(",", allColumns.Select(column => Builder.GetTranslationColumnName(column.DbColumnName)));
-            if (rows.Count == 1)
+            if (rowCount == 1)
             {
                 var values = string.Join(",", allColumns.Select(column =>
                 {
@@ -57,7 +72,7 @@ namespace SqlSugar.SonnetDB
             }
 
             var sql = new StringBuilder("INSERT INTO " + GetTableNameString + " (" + columns + ") VALUES ");
-            for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+            for (var rowIndex = 0; rowIndex < rowCount; rowIndex++)
             {
                 if (rowIndex > 0) sql.Append(',');
                 sql.Append('(');

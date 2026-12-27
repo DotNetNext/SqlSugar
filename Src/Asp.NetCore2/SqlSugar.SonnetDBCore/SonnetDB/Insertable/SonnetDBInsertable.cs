@@ -18,6 +18,9 @@ namespace SqlSugar.SonnetDB
 
         public override int ExecuteReturnIdentity()
         {
+            if (IsNullInsert())
+                return 0;
+
             InsertBuilder.IsReturnIdentity = true;
             PreToSql();
             string identityColumn = GetIdentityColumn();
@@ -31,6 +34,9 @@ namespace SqlSugar.SonnetDB
         }
         public override async Task<int> ExecuteReturnIdentityAsync()
         {
+            if (IsNullInsert())
+                return 0;
+
             InsertBuilder.IsReturnIdentity = true;
             PreToSql();
             string identityColumn = GetIdentityColumn();
@@ -60,6 +66,9 @@ namespace SqlSugar.SonnetDB
 
         public override long ExecuteReturnBigIdentity()
         {
+            if (IsNullInsert())
+                return 0L;
+
             InsertBuilder.IsReturnIdentity = true;
             PreToSql();
             string sql = InsertBuilder.ToSqlString().Replace("$PrimaryKey", this.SqlBuilder.GetTranslationColumnName(GetIdentityColumn()));
@@ -72,6 +81,9 @@ namespace SqlSugar.SonnetDB
         }
         public override async Task<long> ExecuteReturnBigIdentityAsync()
         {
+            if (IsNullInsert())
+                return 0L;
+
             InsertBuilder.IsReturnIdentity = true;
             PreToSql();
             string sql = InsertBuilder.ToSqlString().Replace("$PrimaryKey", this.SqlBuilder.GetTranslationColumnName(GetIdentityColumn()));
@@ -93,6 +105,8 @@ namespace SqlSugar.SonnetDB
             }
             return identityColumn;
         }
+
+        private bool IsNullInsert() => InsertObjs?.Length == 1 && InsertObjs[0] == null;
 
         private static int GetIdentityValue(object value)
         {
