@@ -54,6 +54,7 @@ internal sealed class SonnetDBBulkScope : IDisposable
     public void Dispose()
     {
         if (provider.Bulk != this) return;
+        provider.TryCleanupStagingTable();
         provider.Bulk = null;
         provider.Context.CurrentConnectionConfig.IsAutoCloseConnection = autoClose;
         provider.IsDisableMasterSlaveSeparation = disableSeparation;

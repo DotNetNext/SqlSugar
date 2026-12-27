@@ -14,7 +14,7 @@ dotnet run --project Src/Asp.NetCore2/SonnetDBTest/SonnetDBTest.csproj
 dotnet run --project Src/Asp.NetCore2/SonnetDBTest/SonnetDBTest.csproj -- --check-capabilities
 ```
 
-完整检查包含 19 组功能和 9 组能力，要求全部通过并返回 0。额外能力为标准 CodeFirst 的事务 DDL、按实际约束名移除主键、多结果集、原生临时表、TranLock、高有效位 decimal、显式 DATETIME2 的 100ns 参数、旧 DATETIME 的亚毫秒拒绝和 ALTER DECIMAL 精度元数据。
+完整检查共 28 组，包含 19 组功能和 9 组能力，要求全部通过并返回 0。额外能力为标准 CodeFirst 的事务 DDL、按实际约束名移除主键、多结果集、原生临时表、TranLock、高有效位 decimal、显式 DATETIME2 的 100ns 参数、旧 DATETIME 的亚毫秒拒绝和 ALTER DECIMAL 精度元数据。
 
 DATETIME 保留毫秒合同；输入含亚毫秒时明确拒绝。需要100ns时，列声明为 DATETIME2，`SugarParameter.DbType` 显式设为 `System.Data.DbType.DateTime2`。默认 DateTime 映射继续使用 DATETIME，不在客户端偷偷截断 ticks。TIME 的运行绑定使用 SqlSugar 已有 TimeSpan 类型路径，DbFirst 生成 TimeOnly 属性；DATETIME2 生成 DateTime 属性；两种实体和可空读回都有实际断言。
 
@@ -22,6 +22,6 @@ DATETIME 保留毫秒合同；输入含亚毫秒时明确拒绝。需要100ns时
 
 设置 `SQLSUGAR_SONNETDB_CONNECTION` 可让同一完整套件连接独占的真实 REST 或 frame-http2 数据库。三种模式必须分别使用新数据库；程序集身份随输出记录。Frame 模式还须核对 Server 实际 HTTP/2/Frame 请求日志，不能只看连接字符串。
 
-候选提供程序组合原生 TEMP CTAS、读取器成功关闭后回写冻结输出参数、实际主键约束名和自增下一值等适配。Fastest 使用集合写入。外置提供程序通过 `using (db.UseSonnetDBBulk(...))` 配置批次大小、显式自增值和重复键忽略。BulkChecks 在这个范围内验证建表、装载、更新和删表失败后的事务及客户端设置恢复。未使用扩展时沿用共享 Fastest 的失败处理。切换既有列的 identity 声明会明确拒绝。数据库备份使用 SonnetDB 备份 API。
+候选提供程序组合原生 TEMP CTAS、读取器成功关闭后回写冻结输出参数、实际主键约束名和自增下一值等适配。Fastest 使用集合写入。字典批量插入按列名对齐，显式 `DbType.DateTime2` 会传递到每个批次参数，STRING 长度和备注从目录读回。外置提供程序通过 `using (db.UseSonnetDBBulk(...))` 配置批次大小、显式自增值和重复键忽略。BulkChecks 在有无 scope 两种路径验证建表、装载、更新和删表失败后的事务及客户端设置恢复，并验证 DROP 失败后的重试清理。只有自增列的 BulkCopy 使用 DEFAULT，BulkMerge 在无可写列时提前拒绝。切换既有列的 identity 声明会明确拒绝。数据库备份使用 SonnetDB 备份 API。
 
 详见 [兼容说明](../../../docs/SonnetDB-compatibility.md) 和 [数据库 issue](../../../docs/SonnetDB-issues.md)。候选包、正式公开包、上游合并、生产负载与物理断电证据保持独立。

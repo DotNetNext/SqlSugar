@@ -14,6 +14,11 @@ namespace SqlSugar.SonnetDB
             return Regex.IsMatch(sql, @"AS ""\w+\.\w+(?:\.\w+)?""");
         }
 
+        public override string GetExternalOrderBy(string externalOrderBy)
+        {
+            return Regex.Replace(externalOrderBy, @"(?:""[^""]+""|\[[^\]]+\])\.", string.Empty);
+        }
+
         public override string ToSqlString()
         {
             AppendFilter();

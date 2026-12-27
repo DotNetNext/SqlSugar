@@ -37,10 +37,21 @@ namespace SqlSugar.SonnetDB
                 }
                 return IsReturnIdentity ? statement + " RETURNING $PrimaryKey" : statement;
             }
-            var columns = string.Join(",", rows.First().Select(column => Builder.GetTranslationColumnName(column.DbColumnName)));
+            var allColumns = rows.SelectMany(row => row)
+                .GroupBy(column => column.DbColumnName, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .ToList();
+            var columns = string.Join(",", allColumns.Select(column => Builder.GetTranslationColumnName(column.DbColumnName)));
             if (rows.Count == 1)
             {
-                var values = string.Join(",", rows[0].Select(column => base.GetDbColumn(column, Builder.SqlParameterKeyWord + column.DbColumnName)));
+                var values = string.Join(",", allColumns.Select(column =>
+                {
+                    var valueColumn = rows[0].FirstOrDefault(item =>
+                        string.Equals(item.DbColumnName, column.DbColumnName, StringComparison.OrdinalIgnoreCase));
+                    return valueColumn == null
+                        ? "DEFAULT"
+                        : base.GetDbColumn(valueColumn, Builder.SqlParameterKeyWord + valueColumn.DbColumnName);
+                }));
                 ActionMinDate();
                 return string.Format(SqlTemplate, GetTableNameString, columns, values);
             }
@@ -50,7 +61,12 @@ namespace SqlSugar.SonnetDB
             {
                 if (rowIndex > 0) sql.Append(',');
                 sql.Append('(');
-                sql.Append(string.Join(",", rows[rowIndex].Select((column, columnIndex) => GetBatchColumn(column, rowIndex, columnIndex))));
+                sql.Append(string.Join(",", allColumns.Select((column, columnIndex) =>
+                {
+                    var valueColumn = rows[rowIndex].FirstOrDefault(item =>
+                        string.Equals(item.DbColumnName, column.DbColumnName, StringComparison.OrdinalIgnoreCase));
+                    return valueColumn == null ? "DEFAULT" : GetBatchColumn(valueColumn, rowIndex, columnIndex);
+                })));
                 sql.Append(')');
             }
             if (IsReturnIdentity) sql.Append(" RETURNING $PrimaryKey");

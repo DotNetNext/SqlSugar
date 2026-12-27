@@ -6,6 +6,7 @@ public static class QueryChecks
     {
         db.Ado.ExecuteCommand("CREATE TABLE query_records (\"Id\" INT, \"Group\" INT, \"Text\" STRING, \"Number\" INT, \"At\" DATETIME, \"Json\" JSON, PRIMARY KEY (\"Id\"))");
         db.Ado.ExecuteCommand("CREATE TABLE query_composite (\"A\" INT, \"B\" INT, \"Number\" INT, PRIMARY KEY (\"A\", \"B\"))");
+        db.Ado.ExecuteCommand("CREATE TABLE dictionary_records (\"Id\" INT, \"FirstName\" STRING, \"LastName\" STRING, PRIMARY KEY (\"Id\"))");
         var start = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
         var end = start.AddDays(2);
         const string json = "{\"present\":null,\"text\":\"hello\",\"values\":[1,2]}";
@@ -18,6 +19,23 @@ public static class QueryChecks
             At = start,
             Json = json
         }).ToList()).ExecuteCommand();
+
+        var dictionaryRows = new[]
+        {
+            new Dictionary<string, object> { ["Id"] = 1, ["FirstName"] = "Ada" },
+            new Dictionary<string, object> { ["Id"] = 2, ["LastName"] = "Lovelace" }
+        };
+        Ensure(db.Insertable(dictionaryRows).AS("dictionary_records").ExecuteCommand() == 2
+            && db.Queryable<DictionaryRecord>().InSingle(1).FirstName == "Ada"
+            && db.Queryable<DictionaryRecord>().InSingle(1).LastName == null
+            && db.Queryable<DictionaryRecord>().InSingle(2).FirstName == null
+            && db.Queryable<DictionaryRecord>().InSingle(2).LastName == "Lovelace",
+            "Dictionary batch rows must align values by column name and use DEFAULT for missing columns.");
+
+        var externalOrder = db.Queryable<Record>().SqlBuilder.QueryBuilder
+            .GetExternalOrderBy("ORDER BY \"ExternalTable\".\"Id\" DESC");
+        Ensure(!externalOrder.Contains("ExternalTable", StringComparison.Ordinal),
+            "SonnetDB external paging must remove quoted table aliases from ORDER BY.");
 
         var takeSql = db.Queryable<Record>()
             .Where(row => SqlFunc.Subqueryable<Record>().Where(inner => inner.Id > 0).Take(5).Any())
@@ -146,5 +164,13 @@ public static class QueryChecks
     {
         [SugarColumn(IsPrimaryKey = true, IsIdentity = true)] public long Id { get; set; }
         public string Text { get; set; } = "";
+    }
+
+    [SugarTable("dictionary_records")]
+    public sealed class DictionaryRecord
+    {
+        [SugarColumn(IsPrimaryKey = true)] public int Id { get; set; }
+        public string? FirstName { get; set; }
+        public string? LastName { get; set; }
     }
 }

@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace SqlSugar.SonnetDB
 {
-    public sealed class SonnetDBDbBind : DbBindProvider
+    public class SonnetDBDbBind : DbBindProvider
     {
         public static readonly List<KeyValuePair<string, CSharpDataType>> MappingTypesConst =
             new List<KeyValuePair<string, CSharpDataType>>

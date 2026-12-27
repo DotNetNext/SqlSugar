@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
 using System.Linq;
+using SonnetDB.Data;
 
 namespace SqlSugar.SonnetDB
 {
@@ -43,12 +44,16 @@ namespace SqlSugar.SonnetDB
 
         public override List<string> GetDataBaseList()
         {
-            return new List<string> { Context.Ado.Connection.Database };
+            return IsEmbedded(Context.Ado.Connection)
+                ? new List<string> { Context.Ado.Connection.Database }
+                : Context.Ado.SqlQuery<string>(GetDataBaseSql);
         }
 
         public override List<string> GetDataBaseList(SqlSugarClient db)
         {
-            return new List<string> { db.Ado.Connection.Database };
+            return IsEmbedded(db.Ado.Connection)
+                ? new List<string> { db.Ado.Connection.Database }
+                : db.Ado.SqlQuery<string>(GetDataBaseSql);
         }
 
         public override List<DbTableInfo> GetTableInfoList(bool isCache = true)
@@ -58,7 +63,7 @@ namespace SqlSugar.SonnetDB
                 .Select(row => new DbTableInfo
                 {
                     Name = GetString(row, "TABLE_NAME"),
-                    Description = GetString(row, "TABLE_COMMENT"),
+                    Description = GetString(row, "REMARKS") ?? GetString(row, "TABLE_COMMENT"),
                     DbObjectType = DbObjectType.Table
                 })
                 .OrderBy(table => table.Name, StringComparer.OrdinalIgnoreCase)
@@ -67,8 +72,8 @@ namespace SqlSugar.SonnetDB
 
         public override List<DbColumnInfo> GetColumnInfosByTableName(string tableName, bool isCache = true)
         {
-            tableName = ResolveTableName(tableName);
-            return GetSchema("Columns", tableName).Rows.Cast<DataRow>()
+            var (schemaName, unqualifiedTableName) = SplitQualifiedName(tableName);
+            return GetSchema("Columns", unqualifiedTableName, schemaName).Rows.Cast<DataRow>()
                 .Select(row =>
                 {
                     var dataType = GetString(row, "DATA_TYPE");
@@ -79,13 +84,13 @@ namespace SqlSugar.SonnetDB
                         TableId = GetInt(row, "ORDINAL_POSITION") - 1,
                         TableName = GetString(row, "TABLE_NAME"),
                         DbColumnName = GetString(row, "COLUMN_NAME"),
-                        ColumnDescription = GetString(row, "COLUMN_COMMENT"),
+                        ColumnDescription = GetString(row, "REMARKS") ?? GetString(row, "COLUMN_COMMENT"),
                         DataType = dataType,
                         DefaultValue = GetString(row, "COLUMN_DEFAULT"),
                         IsNullable = GetBool(row, "IS_NULLABLE"),
                         IsPrimarykey = GetBool(row, "IS_PRIMARY_KEY"),
                         IsIdentity = GetBool(row, "IS_AUTO_INCREMENT"),
-                        Length = isDecimal ? GetInt(row, "NUMERIC_PRECISION") : 0,
+                        Length = isDecimal ? GetInt(row, "NUMERIC_PRECISION") : GetInt(row, "CHARACTER_MAXIMUM_LENGTH"),
                         DecimalDigits = isDecimal ? GetInt(row, "NUMERIC_SCALE") : 0,
                         Scale = isDecimal ? GetInt(row, "NUMERIC_SCALE") : 0
                     };
@@ -96,7 +101,8 @@ namespace SqlSugar.SonnetDB
 
         public override List<string> GetIndexList(string tableName)
         {
-            return GetSchema("Indexes", ResolveTableName(tableName)).Rows.Cast<DataRow>()
+            var (schemaName, unqualifiedTableName) = SplitQualifiedName(tableName);
+            return GetSchema("Indexes", unqualifiedTableName, schemaName).Rows.Cast<DataRow>()
                 .Select(row => GetString(row, "INDEX_NAME")!)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -216,6 +222,34 @@ namespace SqlSugar.SonnetDB
             return true;
         }
 
+        public override bool DropTable(string tableName)
+        {
+            bool result;
+            try
+            {
+                result = base.DropTable(tableName);
+            }
+            catch
+            {
+                if (Context.Ado is SonnetDBProvider failedProvider)
+                    failedProvider.PreserveCallerTransactionOnClose();
+                throw;
+            }
+            if (Context.Ado is SonnetDBProvider provider)
+                provider.ClearStagingTable(tableName);
+            return result;
+        }
+
+        public override bool AddColumnRemark(string columnName, string tableName, string description)
+        {
+            return base.AddColumnRemark(columnName, tableName, EscapeRemark(description));
+        }
+
+        public override bool AddTableRemark(string tableName, string description)
+        {
+            return base.AddTableRemark(tableName, EscapeRemark(description));
+        }
+
         public override bool RenameTable(string oldTableName, string newTableName)
         {
             return base.RenameTable(SqlBuilder.GetTranslationTableName(oldTableName), SqlBuilder.GetTranslationTableName(newTableName));
@@ -255,7 +289,8 @@ namespace SqlSugar.SonnetDB
         protected override string GetSize(DbColumnInfo column)
         {
             if (column.DataType.Contains("(") ||
-                column.DataType.ToUpperInvariant() is "INT" or "FLOAT" or "BOOL" or "STRING" or "DATETIME" or "TIME" or "BLOB" or "JSON")
+                column.DataType.ToUpperInvariant() is "INT" or "FLOAT" or "BOOL" or "DATETIME" or "TIME" or "BLOB" or "JSON" ||
+                (column.DataType.Equals("STRING", StringComparison.OrdinalIgnoreCase) && column.Length <= 0))
             {
                 return string.Empty;
             }
@@ -263,21 +298,59 @@ namespace SqlSugar.SonnetDB
             return base.GetSize(column);
         }
 
-        private DataTable GetSchema(string collectionName, string? tableName = null)
+        private DataTable GetSchema(string collectionName, string? tableName = null, string? schemaName = null)
         {
-            Context.Ado.CheckConnection();
             var connection = (DbConnection)Context.Ado.Connection;
-            return tableName == null
-                ? connection.GetSchema(collectionName)
-                : connection.GetSchema(collectionName, new[] { null, null, tableName, null });
+            var wasClosed = connection.State == ConnectionState.Closed;
+            try
+            {
+                Context.Ado.CheckConnection();
+                return tableName == null && schemaName == null
+                    ? connection.GetSchema(collectionName)
+                    : connection.GetSchema(collectionName, new[] { null, schemaName, tableName, null });
+            }
+            finally
+            {
+                if (wasClosed && Context.Ado.Transaction == null && connection.State == ConnectionState.Open)
+                    connection.Close();
+            }
         }
 
         private string ResolveTableName(string tableName)
         {
-            tableName = SqlBuilder.GetNoTranslationColumnName(tableName);
-            return GetSchema("Tables").Rows.Cast<DataRow>()
+            var (schemaName, unqualifiedTableName) = SplitQualifiedName(tableName);
+            var actualName = GetSchema("Tables", unqualifiedTableName, schemaName).Rows.Cast<DataRow>()
                 .Select(row => GetString(row, "TABLE_NAME"))
-                .FirstOrDefault(name => string.Equals(name, tableName, StringComparison.OrdinalIgnoreCase)) ?? tableName;
+                .FirstOrDefault(name => string.Equals(name, unqualifiedTableName, StringComparison.OrdinalIgnoreCase)) ?? unqualifiedTableName;
+            return !string.IsNullOrEmpty(schemaName) ? schemaName + "." + actualName : actualName;
+        }
+
+        private static (string? Schema, string Table) SplitQualifiedName(string tableName)
+        {
+            var parts = new List<string>();
+            var start = 0;
+            var quoted = false;
+            for (var index = 0; index < tableName.Length; index++)
+            {
+                if (tableName[index] == '"') quoted = !quoted;
+                else if (tableName[index] == '.' && !quoted)
+                {
+                    parts.Add(tableName[start..index]);
+                    start = index + 1;
+                }
+            }
+            parts.Add(tableName[start..]);
+            var table = UnquoteIdentifier(parts[^1]);
+            var schema = parts.Count > 1 ? UnquoteIdentifier(parts[^2]) : null;
+            return (!string.IsNullOrEmpty(schema) ? schema : null, table);
+        }
+
+        private static string UnquoteIdentifier(string value)
+        {
+            value = value.Trim();
+            return value.Length >= 2 && value[0] == '"' && value[^1] == '"'
+                ? value[1..^1].Replace("\"\"", "\"")
+                : value;
         }
 
         private List<string> ReadObjectNames(string sql)
@@ -291,6 +364,11 @@ namespace SqlSugar.SonnetDB
         {
             return row.Table.Columns.Contains(name) && row[name] != DBNull.Value ? Convert.ToString(row[name]) : null;
         }
+
+        private static bool IsEmbedded(IDbConnection connection) =>
+            connection is SndbConnection sndb && sndb.ProviderMode == SndbProviderMode.Embedded;
+
+        private static string EscapeRemark(string description) => (description ?? string.Empty).Replace("'", "''");
 
         private static bool GetBool(DataRow row, string name)
         {

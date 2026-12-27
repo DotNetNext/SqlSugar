@@ -99,11 +99,11 @@ namespace SqlSugar.SonnetDB
                 return true;
             }
 
-            return string.IsNullOrEmpty(column.DataType)
-                ? column.UnderType == typeof(string) || column.UnderType == typeof(byte[]) || column.IsJson
+            var isVariableLength = string.IsNullOrEmpty(column.DataType)
+                ? column.UnderType == typeof(string) || column.UnderType == typeof(byte[])
                 : column.DataType.Equals("STRING", StringComparison.OrdinalIgnoreCase) ||
-                  column.DataType.Equals("JSON", StringComparison.OrdinalIgnoreCase) ||
                   column.DataType.Equals("BLOB", StringComparison.OrdinalIgnoreCase);
+            return isVariableLength && column.Length <= 0;
         }
     }
 }

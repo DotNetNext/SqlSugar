@@ -8,15 +8,54 @@ using SonnetDB.Data;
 
 namespace SqlSugar.SonnetDB
 {
-    public sealed class SonnetDBProvider : AdoProvider
+    public class SonnetDBProvider : AdoProvider
     {
         internal SonnetDBBulkScope? Bulk { get; set; }
 
-        // Fastest calls Close on a failed list update/merge. The scope owns cleanup,
-        // including any connection it opened, but never the caller's transaction.
+        private bool preserveCallerTransactionOnClose;
+        private string? stagingTableName;
+        private bool cleaningStagingTable;
+
+        internal void PreserveCallerTransactionOnClose() => preserveCallerTransactionOnClose = true;
+
+        internal void TrackStagingTable(string tableName) => stagingTableName = tableName;
+
+        internal void ClearStagingTable(string tableName)
+        {
+            if (string.Equals(stagingTableName, tableName, StringComparison.OrdinalIgnoreCase))
+                stagingTableName = null;
+        }
+
+        internal void TryCleanupStagingTable()
+        {
+            var tableName = stagingTableName;
+            if (cleaningStagingTable || string.IsNullOrWhiteSpace(tableName))
+                return;
+
+            cleaningStagingTable = true;
+            try
+            {
+                Context.DbMaintenance.DropTable(tableName);
+            }
+            catch
+            {
+                // Preserve the original failure and leave the transaction for the caller.
+            }
+            finally
+            {
+                cleaningStagingTable = false;
+            }
+        }
+
         public override void Close()
         {
-            if (Bulk == null) base.Close();
+            var preserveTransaction = preserveCallerTransactionOnClose && Transaction != null;
+            preserveCallerTransactionOnClose = false;
+            TryCleanupStagingTable();
+            if (preserveTransaction)
+                return;
+
+            base.Close();
         }
 
         private bool captureReaderOutputs;
@@ -30,8 +69,10 @@ namespace SqlSugar.SonnetDB
             readerOutputs = [];
             try
             {
-                var reader = (DbDataReader)base.GetDataReader(sql, parameters);
-                return new SonnetDBDataReader(reader, readerOutputs);
+                var reader = base.GetDataReader(sql, parameters);
+                return reader is DbDataReader dbReader && readerOutputs.Length > 0
+                    ? new SonnetDBDataReader(dbReader, readerOutputs)
+                    : reader;
             }
             finally
             {
@@ -48,8 +89,10 @@ namespace SqlSugar.SonnetDB
             readerOutputs = [];
             try
             {
-                var reader = (DbDataReader)await base.GetDataReaderAsync(sql, parameters).ConfigureAwait(false);
-                return new SonnetDBDataReader(reader, readerOutputs);
+                var reader = await base.GetDataReaderAsync(sql, parameters).ConfigureAwait(false);
+                return reader is DbDataReader dbReader && readerOutputs.Length > 0
+                    ? new SonnetDBDataReader(dbReader, readerOutputs)
+                    : reader;
             }
             finally
             {

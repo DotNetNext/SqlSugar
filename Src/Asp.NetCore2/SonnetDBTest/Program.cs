@@ -31,6 +31,7 @@ try
 {
     Check("维护接口建表与元数据", () =>
     {
+        Assert(!InstanceFactory.NoCache, "SonnetDB factory lookup fell back to the process-wide no-cache path.");
         foreach (var name in new[] { "bulk_records", "fast_records" })
         {
             db.DbMaintenance.CreateTable(name, new List<DbColumnInfo>
@@ -181,6 +182,16 @@ try
         Assert(first == 1 && keys.SequenceEqual(new long[] { 2, 3 }) && CountCommands("INSERT") == 1 &&
             db.Queryable<OnlyIdentity>().Count() == 3,
             "仅自增列的批量回写未保留所有主键");
+        Assert(db.Fastest<OnlyIdentity>().BulkCopy(new[] { new OnlyIdentity(), new OnlyIdentity() }.ToList()) == 2 &&
+            db.Queryable<OnlyIdentity>().Count() == 5, "Fastest 单自增列批量插入未使用 DEFAULT");
+        var mergeRejected = false;
+        try
+        {
+            db.Fastest<OnlyIdentity>().BulkMerge(new List<OnlyIdentity> { new() { Id = 99 } }, ["Id"], ["Id"]);
+        }
+        catch (InvalidOperationException) { mergeRejected = true; }
+        Assert(mergeRejected && db.Queryable<OnlyIdentity>().Count() == 5,
+            "Identity-only BulkMerge must reject before changing the target.");
     });
 
     Check("分页、字符串、类型转换与集合查询", () =>
@@ -211,6 +222,30 @@ try
     });
 
     Check("窗口、日期、JSON、复合键与关联更新", () => QueryChecks.Run(db));
+    Check("批量参数、STRING 长度、备注与元数据连接回收", () =>
+    {
+        db.Ado.ExecuteCommand("CREATE TABLE precise_bulk (Id INT, At DATETIME2, PRIMARY KEY (Id))");
+        var instant = new DateTime(2026, 10, 8, 1, 2, 3, DateTimeKind.Utc).AddTicks(4567890);
+        Assert(db.Fastest<PreciseBulkRecord>().BulkCopy(new List<PreciseBulkRecord> { new() { Id = 1, At = instant } }) == 1 &&
+            Convert.ToDateTime(db.Ado.GetScalar("SELECT At FROM precise_bulk WHERE Id=1")).Ticks == instant.Ticks,
+            "Fastest did not preserve an explicit DATETIME2 parameter type.");
+
+        db.CodeFirst.InitTables<StringLengthRecord>();
+        var length = db.DbMaintenance.GetColumnInfosByTableName("string_length_records", false)
+            .Single(column => column.DbColumnName == "Value");
+        Assert(length.Length == 20, "CodeFirst did not preserve explicit STRING length.");
+
+        db.DbMaintenance.AddTableRemark("bulk_records", "table's note");
+        db.DbMaintenance.AddColumnRemark("Name", "bulk_records", "column's note");
+        var tableInfo = db.DbMaintenance.GetTableInfoList(false).Single(table => table.Name == "bulk_records");
+        var columnInfo = db.DbMaintenance.GetColumnInfosByTableName("bulk_records", false).Single(column => column.DbColumnName == "Name");
+        Assert(tableInfo.Description == "table's note" && columnInfo.ColumnDescription == "column's note",
+            "Table or column remarks containing apostrophes were not preserved.");
+
+        db.Close();
+        db.DbMaintenance.GetTableInfoList(false);
+        Assert(db.Ado.Connection.State == ConnectionState.Closed, "Metadata read leaked an auto-close connection.");
+    });
     Check("DbFirst 默认值编译与 TIME 实体读回", () => MetadataChecks.Run(db));
 
     Check("集合 DML 事务回滚", () =>
@@ -274,7 +309,8 @@ try
         });
         Check("完整性：ALTER DECIMAL 精度元数据", () =>
         {
-            db.DbMaintenance.AddColumn("precision_records", new DbColumnInfo
+            db.Ado.ExecuteCommand("CREATE TABLE precision_alter (Id INT, Fee DECIMAL(8,1), PRIMARY KEY(Id))");
+            db.DbMaintenance.UpdateColumn("precision_alter", new DbColumnInfo
             {
                 DbColumnName = "Fee",
                 DataType = "DECIMAL",
@@ -282,7 +318,7 @@ try
                 DecimalDigits = 2,
                 IsNullable = true
             });
-            var column = db.DbMaintenance.GetColumnInfosByTableName("precision_records", false).Single(it => it.DbColumnName == "Fee");
+            var column = db.DbMaintenance.GetColumnInfosByTableName("precision_alter", false).Single(it => it.DbColumnName == "Fee");
             Assert(column.Length == 12 && column.DecimalDigits == 2, "ALTER DECIMAL(p,s) 丢失精度声明（SonnetDB #241）");
         });
     }
@@ -352,4 +388,18 @@ public class CodeFirstRecord
     [SugarColumn(IsPrimaryKey = true)]
     public int Id { get; set; }
     public string Name { get; set; } = "";
+}
+
+[SugarTable("precise_bulk")]
+public class PreciseBulkRecord
+{
+    [SugarColumn(IsPrimaryKey = true)] public int Id { get; set; }
+    [SugarColumn(SqlParameterDbType = System.Data.DbType.DateTime2)] public DateTime At { get; set; }
+}
+
+[SugarTable("string_length_records")]
+public class StringLengthRecord
+{
+    [SugarColumn(IsPrimaryKey = true)] public int Id { get; set; }
+    [SugarColumn(Length = 20)] public string Value { get; set; } = "";
 }
