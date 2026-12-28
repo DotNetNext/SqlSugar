@@ -9,6 +9,7 @@ namespace SqlSugar.SonnetDB
     public class SonnetDBInsertBuilder : InsertBuilder
     {
         public int DefaultValueRowCount { get; set; }
+        internal int[]? IncludedRowIndices { get; set; }
 
         public override string SqlTemplate => "INSERT INTO {0} ({1}) VALUES ({2})" + (IsReturnIdentity ? " RETURNING $PrimaryKey" : "");
         public override Func<string, string, string> ConvertInsertReturnIdFunc { get; set; } =
@@ -24,15 +25,21 @@ namespace SqlSugar.SonnetDB
             var groupedRows = DbColumnInfoList
                 .GroupBy(column => column.TableId)
                 .ToDictionary(group => group.Key, group => group.ToList());
-            var rowCount = Math.Max(DefaultValueRowCount,
-                groupedRows.Count == 0 ? 0 : groupedRows.Keys.Max() + 1);
-            var rows = Enumerable.Range(0, rowCount)
+            var rowIndices = IncludedRowIndices ?? (DefaultValueRowCount > 0
+                ? Enumerable.Range(0, DefaultValueRowCount).ToArray()
+                : groupedRows.Keys.OrderBy(index => index).ToArray());
+            var rows = rowIndices
                 .Select(index => groupedRows.TryGetValue(index, out var row) ? row : new List<DbColumnInfo>())
                 .ToList();
+            var rowCount = rows.Count;
             var allColumns = rows.SelectMany(row => row)
                 .GroupBy(column => column.DbColumnName, StringComparer.OrdinalIgnoreCase)
                 .Select(group => group.First())
                 .ToList();
+            if (rowCount == 0)
+            {
+                return "SELECT 0 WHERE 1=0";
+            }
             if (allColumns.Count == 0)
             {
                 var statement = "INSERT INTO " + GetTableNameString;
@@ -57,7 +64,7 @@ namespace SqlSugar.SonnetDB
                 return IsReturnIdentity ? statement + " RETURNING $PrimaryKey" : statement;
             }
             var columns = string.Join(",", allColumns.Select(column => Builder.GetTranslationColumnName(column.DbColumnName)));
-            if (rowCount == 1)
+            if (rowCount == 1 && DefaultValueRowCount <= 1)
             {
                 var values = string.Join(",", allColumns.Select(column =>
                 {

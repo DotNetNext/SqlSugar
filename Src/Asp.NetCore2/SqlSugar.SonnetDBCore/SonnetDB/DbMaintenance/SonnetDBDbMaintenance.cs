@@ -62,7 +62,7 @@ namespace SqlSugar.SonnetDB
                 .Where(row => string.Equals(GetString(row, "TABLE_TYPE"), "BASE TABLE", StringComparison.OrdinalIgnoreCase))
                 .Select(row => new DbTableInfo
                 {
-                    Name = GetString(row, "TABLE_NAME"),
+                    Name = GetQualifiedTableName(row),
                     Description = GetString(row, "REMARKS") ?? GetString(row, "TABLE_COMMENT"),
                     DbObjectType = DbObjectType.Table
                 })
@@ -364,6 +364,16 @@ namespace SqlSugar.SonnetDB
         private static string? GetString(DataRow row, string name)
         {
             return row.Table.Columns.Contains(name) && row[name] != DBNull.Value ? Convert.ToString(row[name]) : null;
+        }
+
+        private static string GetQualifiedTableName(DataRow row)
+        {
+            var tableName = GetString(row, "TABLE_NAME") ?? string.Empty;
+            var schemaName = GetString(row, "TABLE_SCHEMA");
+            return string.IsNullOrEmpty(schemaName) ||
+                string.Equals(schemaName, "main", StringComparison.OrdinalIgnoreCase)
+                ? tableName
+                : schemaName + "." + tableName;
         }
 
         private static bool IsEmbedded(IDbConnection connection) =>

@@ -7,6 +7,7 @@ namespace SqlSugar.SonnetDB
     public class SonnetDBCodeFirst : CodeFirstProvider
     {
         private bool hasCompositeKey;
+        private string? currentTableName;
 
         protected override void ConvertColumns(List<DbColumnInfo> dbColumns)
         {
@@ -21,12 +22,21 @@ namespace SqlSugar.SonnetDB
                 return;
 
             // Only CodeFirst's single-key removal needs the catalog name. Explicit DropConstraint stays literal.
-            var names = Context.Ado.SqlQuery<string>(
-                "SELECT constraint_name FROM information_schema.table_constraints WHERE table_name=@table AND constraint_type='PRIMARY KEY'",
-                new SugarParameter("@table", dbColumn.TableName));
+            var qualifiedTableName = currentTableName ?? dbColumn.TableName;
+            var (schemaName, tableName) = SplitQualifiedName(qualifiedTableName);
+            var sql = "SELECT constraint_name FROM information_schema.table_constraints " +
+                "WHERE table_name=@table AND constraint_type='PRIMARY KEY'";
+            var parameters = new List<SugarParameter> { new("@table", tableName) };
+            if (schemaName != null)
+            {
+                sql += " AND table_schema=@schema";
+                parameters.Add(new SugarParameter("@schema", schemaName));
+            }
+
+            var names = Context.Ado.SqlQuery<string>(sql, parameters.ToArray());
             if (names.Count != 1)
                 throw new InvalidOperationException("Expected one native SonnetDB primary constraint name.");
-            Context.DbMaintenance.DropConstraint(dbColumn.TableName, names[0]);
+            Context.DbMaintenance.DropConstraint(qualifiedTableName, names[0]);
             pkDiff = false;
         }
 
@@ -48,7 +58,15 @@ namespace SqlSugar.SonnetDB
             }
 
             hasCompositeKey = entityInfo.Columns.Count(column => !column.IsIgnore && column.IsPrimarykey) > 1;
-            base.ExistLogic(entityInfo);
+            currentTableName = entityInfo.DbTableName;
+            try
+            {
+                base.ExistLogic(entityInfo);
+            }
+            finally
+            {
+                currentTableName = null;
+            }
         }
 
         protected override DbColumnInfo EntityColumnToDbColumn(
@@ -104,6 +122,35 @@ namespace SqlSugar.SonnetDB
                 : column.DataType.Equals("STRING", StringComparison.OrdinalIgnoreCase) ||
                   column.DataType.Equals("BLOB", StringComparison.OrdinalIgnoreCase);
             return isVariableLength && column.Length <= 0;
+        }
+
+        private static (string? Schema, string Table) SplitQualifiedName(string tableName)
+        {
+            var parts = new List<string>();
+            var start = 0;
+            var quoted = false;
+            for (var index = 0; index < tableName.Length; index++)
+            {
+                if (tableName[index] == '"') quoted = !quoted;
+                else if (tableName[index] == '.' && !quoted)
+                {
+                    parts.Add(tableName[start..index]);
+                    start = index + 1;
+                }
+            }
+
+            parts.Add(tableName[start..]);
+            var table = UnquoteIdentifier(parts[^1]);
+            var schema = parts.Count > 1 ? UnquoteIdentifier(parts[^2]) : null;
+            return (!string.IsNullOrEmpty(schema) ? schema : null, table);
+        }
+
+        private static string UnquoteIdentifier(string value)
+        {
+            value = value.Trim();
+            return value.Length >= 2 && value[0] == '"' && value[^1] == '"'
+                ? value[1..^1].Replace("\"\"", "\"")
+                : value;
         }
     }
 }

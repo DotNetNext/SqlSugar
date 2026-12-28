@@ -176,6 +176,22 @@ try
         var identities = db.Insertable(new[] { new DefaultRecord(), new DefaultRecord() })
             .IgnoreColumns(nameof(DefaultRecord.Name)).ExecuteReturnPkList<int>();
         Assert(identities.Count == 2 && identities.All(id => id > 0), "默认值批量自增回写错误");
+
+        var beforeMixedNulls = db.Ado.GetInt("SELECT COUNT(*) FROM default_records");
+        var mixedNulls = new DefaultRecord[] { new(), null!, new() };
+        var mixedInserted = db.Insertable(mixedNulls)
+            .IgnoreColumns(nameof(DefaultRecord.Name)).ExecuteCommand();
+        Assert(mixedInserted == 2 && db.Ado.GetInt("SELECT COUNT(*) FROM default_records") == beforeMixedNulls + 2,
+            "A null placeholder in a mixed insert batch must not create a default row.");
+        var oneValue = new DefaultRecord[] { null!, new() { Name = "only-value" }, null! };
+        Assert(db.Insertable(oneValue).ExecuteCommand() == 1 &&
+            db.Ado.GetInt("SELECT COUNT(*) FROM default_records WHERE Name='only-value'") == 1,
+            "A single remaining row must retain its batch parameters.");
+        var allNull = new DefaultRecord[] { null!, null! };
+        Assert(db.Insertable(allNull).ExecuteCommand() == 0 &&
+            db.Insertable(allNull).ExecuteReturnPkList<int>().Count == 0 &&
+            db.Ado.GetInt("SELECT COUNT(*) FROM default_records") == beforeMixedNulls + 3,
+            "All-null batches must not write rows or return keys.");
     });
 
     Check("仅自增列的默认插入与批量回写", () =>
@@ -189,25 +205,35 @@ try
             "仅自增列的批量回写未保留所有主键");
         Assert(db.Fastest<OnlyIdentity>().BulkCopy(new[] { new OnlyIdentity(), new OnlyIdentity() }.ToList()) == 2 &&
             db.Queryable<OnlyIdentity>().Count() == 5, "Fastest 单自增列批量插入未使用 DEFAULT");
-        var mergeRejected = false;
         db.Ado.BeginTran();
-        var beforeRejectedMerge = 0;
+        var transaction = db.Ado.Transaction;
         try
         {
             db.Ado.ExecuteCommand("INSERT INTO only_identity DEFAULT VALUES");
-            beforeRejectedMerge = db.Ado.GetInt("SELECT COUNT(*) FROM only_identity");
-            db.Fastest<OnlyIdentity>().BulkMerge(new List<OnlyIdentity> { new() { Id = 99 } }, ["Id"], ["Id"]);
+            var rows = new List<OnlyIdentity> { new() { Id = 99 } };
+            try
+            {
+                db.Fastest<OnlyIdentity>().BulkMerge(rows);
+                throw new InvalidOperationException("Expected the default BulkMerge to reject empty update columns.");
+            }
+            catch (SqlSugarException error) when (error.Message.Contains("set columns count=0", StringComparison.Ordinal)) { }
+            Assert(transaction != null && ReferenceEquals(transaction, db.Ado.Transaction),
+                "The default BulkMerge lost the caller transaction.");
+            try
+            {
+                db.Fastest<OnlyIdentity>().BulkMerge(rows, ["Id"], ["Id"]);
+                throw new InvalidOperationException("Expected the explicit BulkMerge to reject the column selection.");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("identity-only table", StringComparison.Ordinal)) { }
+            Assert(ReferenceEquals(transaction, db.Ado.Transaction), "The explicit BulkMerge lost the caller transaction.");
+            db.Ado.CommitTran();
         }
-        catch (InvalidOperationException) { mergeRejected = true; }
         finally
         {
-            if (mergeRejected)
-                db.Ado.CommitTran();
-            else if (db.Ado.Transaction != null)
-                db.Ado.RollbackTran();
+            if (db.Ado.Transaction != null) db.Ado.RollbackTran();
         }
-        Assert(mergeRejected && db.Queryable<OnlyIdentity>().Count() == beforeRejectedMerge,
-            "Identity-only BulkMerge must reject before changing the target and preserve the caller transaction.");
+        Assert(db.Queryable<OnlyIdentity>().Count() == 6 && db.Ado.GetInt("SELECT COUNT(*) FROM only_identity WHERE Id=99") == 0,
+            "Rejected merges must leave the earlier write available to commit.");
     });
 
     Check("分页、字符串、类型转换与集合查询", () =>

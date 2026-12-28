@@ -46,6 +46,10 @@ public static class QueryChecks
             .GetExternalOrderBy("ORDER BY \"ExternalTable\".\"Id\" DESC");
         Ensure(!externalOrder.Contains("ExternalTable", StringComparison.Ordinal),
             "SonnetDB external paging must remove quoted table aliases from ORDER BY.");
+        var literalOrder = db.Queryable<Record>().SqlBuilder.QueryBuilder
+            .GetExternalOrderBy("ORDER BY CASE WHEN \"Text\" = '\"ExternalTable\".\"Id\"' THEN 0 ELSE 1 END");
+        Ensure(literalOrder.Contains("'\"ExternalTable\".\"Id\"'", StringComparison.Ordinal),
+            "External paging must preserve quoted identifiers inside string literals.");
 
         var takeSql = db.Queryable<Record>()
             .Where(row => SqlFunc.Subqueryable<Record>().Where(inner => inner.Id > 0).Take(5).Any())

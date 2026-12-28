@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using SonnetDB.Data;
@@ -52,13 +53,33 @@ namespace SqlSugar.SonnetDB
 
         public override void Close()
         {
-            var preserveTransaction = preserveCallerTransactionOnClose && Transaction != null;
+            var preserveTransaction = Transaction != null &&
+                (preserveCallerTransactionOnClose || IsFastestFailureCleanup());
             preserveCallerTransactionOnClose = false;
             TryCleanupStagingTable();
             if (preserveTransaction)
                 return;
 
             base.Close();
+        }
+
+        private static bool IsFastestFailureCleanup()
+        {
+            // The shared FastestProvider validates empty update columns before the
+            // provider builder is created, then closes the context from its catch.
+            // Protect only that failure path so an explicit caller Close still
+            // retains its normal transaction-clearing behavior.
+            foreach (var frame in new StackTrace().GetFrames() ?? Array.Empty<StackFrame>())
+            {
+                var declaringType = frame.GetMethod()?.DeclaringType;
+                if (declaringType?.IsGenericType == true &&
+                    declaringType.GetGenericTypeDefinition() == typeof(FastestProvider<>))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool captureReaderOutputs;

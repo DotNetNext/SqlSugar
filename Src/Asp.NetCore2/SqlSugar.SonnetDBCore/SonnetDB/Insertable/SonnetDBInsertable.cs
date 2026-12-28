@@ -12,7 +12,12 @@ namespace SqlSugar.SonnetDB
         protected override void PreToSql()
         {
             if (InsertBuilder is SonnetDBInsertBuilder builder)
-                builder.DefaultValueRowCount = InsertObjs?.Length ?? 0;
+            {
+                // SqlSugar binds single-row parameters using the original input length.
+                builder.DefaultValueRowCount = InsertObjs.Length;
+                builder.IncludedRowIndices = Enumerable.Range(0, InsertObjs.Length)
+                    .Where(index => InsertObjs[index] != null).ToArray();
+            }
             base.PreToSql();
         }
 
@@ -106,7 +111,18 @@ namespace SqlSugar.SonnetDB
             return identityColumn;
         }
 
-        private bool IsNullInsert() => InsertObjs?.Length == 1 && InsertObjs[0] == null;
+        private bool IsNullInsert() => InsertObjs.All(item => item == null);
+
+        public override int ExecuteCommand() => IsNullInsert() ? 0 : base.ExecuteCommand();
+
+        Task<int> IInsertable<T>.ExecuteCommandAsync() =>
+            IsNullInsert() ? Task.FromResult(0) : base.ExecuteCommandAsync();
+
+        Task<int> IInsertable<T>.ExecuteCommandAsync(System.Threading.CancellationToken token) =>
+            IsNullInsert() ? Task.FromResult(0) : base.ExecuteCommandAsync(token);
+
+        public override List<TKey> ExecuteReturnPkList<TKey>() =>
+            IsNullInsert() ? new List<TKey>() : base.ExecuteReturnPkList<TKey>();
 
         private static int GetIdentityValue(object value)
         {

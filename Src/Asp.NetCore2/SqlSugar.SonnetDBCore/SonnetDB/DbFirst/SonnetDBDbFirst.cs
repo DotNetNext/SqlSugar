@@ -9,6 +9,7 @@ namespace SqlSugar.SonnetDB
     {
         private readonly Dictionary<string, DbColumnInfo> defaults = new();
         private static readonly string PropertyDefault = DefaultToken(DbFirstTemplate.KeyPropertyName);
+        private bool createAttributes;
 
         public SonnetDBDbFirst()
         {
@@ -20,6 +21,13 @@ namespace SqlSugar.SonnetDB
 
         private static string PrepareConstructor(string template) =>
             template.Replace(DbFirstTemplate.KeyDefaultValue, PropertyDefault);
+
+        IDbFirst IDbFirst.IsCreateAttribute(bool isCreateAttribute)
+        {
+            createAttributes = isCreateAttribute;
+            base.IsCreateAttribute(isCreateAttribute);
+            return this;
+        }
 
         IDbFirst IDbFirst.SettingConstructorTemplate(Func<string, string> func) =>
             base.SettingConstructorTemplate(template =>
@@ -57,7 +65,7 @@ namespace SqlSugar.SonnetDB
             }
 
             // The shared DbFirst template recognizes JSON attributes by this prefix.
-            if (column.DataType.Equals("JSON", StringComparison.OrdinalIgnoreCase))
+            if (createAttributes && column.DataType.Equals("JSON", StringComparison.OrdinalIgnoreCase))
             {
                 column.DataType = "json";
             }

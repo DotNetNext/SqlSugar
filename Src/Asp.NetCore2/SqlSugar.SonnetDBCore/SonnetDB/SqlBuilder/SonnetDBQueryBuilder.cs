@@ -16,7 +16,69 @@ namespace SqlSugar.SonnetDB
 
         public override string GetExternalOrderBy(string externalOrderBy)
         {
-            return Regex.Replace(externalOrderBy, @"(?:""[^""]+""|\[[^\]]+\])\.", string.Empty);
+            var result = new StringBuilder(externalOrderBy.Length);
+            var index = 0;
+            while (index < externalOrderBy.Length)
+            {
+                var current = externalOrderBy[index];
+                if (current == '\'')
+                {
+                    var start = index++;
+                    while (index < externalOrderBy.Length)
+                    {
+                        if (externalOrderBy[index] == '\'')
+                        {
+                            if (index + 1 < externalOrderBy.Length && externalOrderBy[index + 1] == '\'')
+                            {
+                                index += 2;
+                                continue;
+                            }
+
+                            index++;
+                            break;
+                        }
+
+                        index++;
+                    }
+
+                    result.Append(externalOrderBy, start, index - start);
+                    continue;
+                }
+
+                if ((current == '"' || current == '[') &&
+                    TryReadQuotedIdentifier(externalOrderBy, index, current == '"' ? '"' : ']', out var end) &&
+                    end < externalOrderBy.Length && externalOrderBy[end] == '.')
+                {
+                    index = end + 1;
+                    continue;
+                }
+
+                result.Append(current);
+                index++;
+            }
+
+            return result.ToString();
+        }
+
+        private static bool TryReadQuotedIdentifier(string value, int start, char closing, out int end)
+        {
+            for (var index = start + 1; index < value.Length; index++)
+            {
+                if (value[index] != closing)
+                    continue;
+
+                if (index + 1 < value.Length && value[index + 1] == closing)
+                {
+                    index++;
+                    continue;
+                }
+
+                end = index + 1;
+                return true;
+            }
+
+            end = 0;
+            return false;
         }
 
         public override string ToSqlString()

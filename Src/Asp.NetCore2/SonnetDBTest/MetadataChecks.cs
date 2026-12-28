@@ -33,6 +33,12 @@ public static class MetadataChecks
             "Data JSON DEFAULT '{\"quote\":\"x\"}', " +
             "LocalNow DATETIME DEFAULT CURRENT_DATETIME(), " +
             "UtcNow DATETIME DEFAULT CURRENT_UTC_DATETIME(), PRIMARY KEY(Id))");
+        var generatedWithoutAttributes = db.DbFirst.Where("metadata_defaults").IsCreateDefaultValue()
+            .ToClassStringList("MetadataGenerated").Single().Value;
+        Ensure(!generatedWithoutAttributes.Contains("[SugarColumn(IsJson=true)]", StringComparison.Ordinal),
+            "DbFirst default output must not contain attribute-only JSON annotations.");
+        CompileAndCheckDefaults(generatedWithoutAttributes);
+
         var generated = db.DbFirst.Where("metadata_defaults").IsCreateAttribute().IsCreateDefaultValue()
             .ToClassStringList("MetadataGenerated").Single().Value;
         Ensure(generated.Contains("TimeOnly? At", StringComparison.Ordinal), "DbFirst must use the native TIME reader type.");
