@@ -42,6 +42,7 @@ namespace SqlSugar
         DuckDB,
         MongoDb,
         IoTDB,
+        SonnetDB,
         Custom = 900
     }
 }

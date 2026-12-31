@@ -561,6 +561,10 @@ namespace SqlSugar
                     Check.Exception(SugarCompatible.IsFramework, "IoTDB only support .net core");
                     InstanceFactory.CustomDllName = "SqlSugar.IoTDBCore";
                     break;
+                case DbType.SonnetDB:
+                    Check.Exception(SugarCompatible.IsFramework, "SonnetDB requires .NET 10 or later");
+                    InstanceFactory.CustomDllName = "SqlSugar.SonnetDBCore";
+                    break;
                 case DbType.HANA:
                     Check.Exception(SugarCompatible.IsFramework, "NANA only support .net core");
                     InstanceFactory.CustomDllName = "SqlSugar.HANAConnector";
