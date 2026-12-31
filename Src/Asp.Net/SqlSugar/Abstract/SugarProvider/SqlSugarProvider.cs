@@ -1106,6 +1106,8 @@ namespace SqlSugar
             dataList = dataList.Where(it => it != null).ToList();
             this.InitMappingInfo<T>();
             var sqlBuilder = InstanceFactory.GetSqlbuilder(this.Context.CurrentConnectionConfig);
+            // 与 GetDate() 同形：为已知 Provider 创建的 builder 应携带其 Context（WhereColumns → Builder.GetNoTranslationColumnName 在生成 SQL 前即读取）；对现有数据库仅多一次属性赋值。
+            sqlBuilder.Context = this.Context;
             var result= new Storageable<T>(dataList,this);
             result.Builder = sqlBuilder;
             return result;

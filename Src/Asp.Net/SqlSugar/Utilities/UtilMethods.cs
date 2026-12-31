@@ -1878,7 +1878,7 @@ namespace SqlSugar
                     {
                         result = result.Replace(item.ParameterName, "'{" + new SerializeService().SerializeObject(item.Value).TrimStart('[').TrimEnd(']') + "}'");
                     }
-                    else if (item.Value is byte[]&&connectionConfig.DbType==DbType.PostgreSQL)
+                    else if (item.Value is byte[] && (connectionConfig.DbType == DbType.PostgreSQL || IsVastbaseV5PgMode(connectionConfig)))
                     {
                         result = result.Replace(item.ParameterName, ByteArrayToPostgreByteaLiteral(item.Value as byte[]));
                     }
@@ -1915,6 +1915,13 @@ namespace SqlSugar
             }
             result = result.Replace(guid, "@");
             return result;
+        }
+        // VastbaseV5 的 Babelfish 兼容模式由连接串关键字开启（驱动属性 Server Compatibility Mode=Babelfish）；
+        // 非 Babelfish 即 PG 方言，byte[] 内联须为 bytea 字面量而非 T-SQL 的 0x 十六进制。
+        private static bool IsVastbaseV5PgMode(ConnectionConfig connectionConfig)
+        {
+            return connectionConfig.DbType == DbType.VastbaseV5
+                && (connectionConfig.ConnectionString == null || !Regex.IsMatch(connectionConfig.ConnectionString, @"Compatibility\s+Mode\s*=\s*Babelfish", RegexOptions.IgnoreCase));
         }
         public static string ByteArrayToPostgreByteaLiteral(byte[] data)
         {
