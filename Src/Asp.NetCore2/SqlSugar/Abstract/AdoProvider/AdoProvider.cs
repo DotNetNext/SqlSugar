@@ -521,6 +521,7 @@ namespace SqlSugar
         }
         public virtual IDataReader GetDataReader(string sql, params SugarParameter[] parameters)
         {
+            string routedSql = null;
             try
             {
                 InitParameters(ref sql, parameters);
@@ -529,6 +530,7 @@ namespace SqlSugar
                 if (this.Context.CurrentConnectionConfig?.SqlMiddle?.IsSqlMiddle == true)
                     return this.Context.CurrentConnectionConfig.SqlMiddle.GetDataReader(sql, parameters);
                 SetConnectionStart(sql);
+                routedSql = sql;
                 var isSp = this.CommandType == CommandType.StoredProcedure;
                 if (this.ProcessingEventStartingSQL != null)
                     ExecuteProcessingSQL(ref sql,ref parameters);
@@ -540,7 +542,6 @@ namespace SqlSugar
                 if (this.IsClearParameters)
                     sqlCommand.Parameters.Clear();
                 ExecuteAfter(sql, parameters);
-                SetConnectionEnd(sql);
                 if (SugarCompatible.IsFramework || this.Context.CurrentConnectionConfig.DbType != DbType.Sqlite)
                     sqlCommand.Dispose();
                 return sqlDataReader;
@@ -552,6 +553,11 @@ namespace SqlSugar
                 if (ErrorEvent != null)
                     ExecuteErrorEvent(sql, parameters, ex);
                 throw;
+            }
+            finally
+            {
+                if (routedSql != null)
+                    SetConnectionEnd(routedSql);
             }
         }
         public virtual DataSet GetDataSetAll(string sql, params SugarParameter[] parameters)
@@ -674,6 +680,7 @@ namespace SqlSugar
         }
         public virtual async Task<IDataReader> GetDataReaderAsync(string sql, params SugarParameter[] parameters)
         {
+            string routedSql = null;
             try
             {
                 Async();
@@ -683,6 +690,7 @@ namespace SqlSugar
                 if (this.Context.CurrentConnectionConfig?.SqlMiddle?.IsSqlMiddle == true)
                     return await this.Context.CurrentConnectionConfig.SqlMiddle.GetDataReaderAsync(sql, parameters);
                 SetConnectionStart(sql);
+                routedSql = sql;
                 var isSp = this.CommandType == CommandType.StoredProcedure;
                 if (this.ProcessingEventStartingSQL != null)
                     ExecuteProcessingSQL(ref sql,ref parameters);
@@ -698,7 +706,6 @@ namespace SqlSugar
                 if (this.IsClearParameters)
                     sqlCommand.Parameters.Clear();
                 ExecuteAfter(sql, parameters);
-                SetConnectionEnd(sql);
                 if (SugarCompatible.IsFramework || this.Context.CurrentConnectionConfig.DbType != DbType.Sqlite)
                     sqlCommand.Dispose();
                 return sqlDataReader;
@@ -710,6 +717,11 @@ namespace SqlSugar
                 if (ErrorEvent != null)
                     ExecuteErrorEvent(sql, parameters, ex);
                 throw;
+            }
+            finally
+            {
+                if (routedSql != null)
+                    SetConnectionEnd(routedSql);
             }
         }
         public virtual async Task<object> GetScalarAsync(string sql, params SugarParameter[] parameters)

@@ -403,8 +403,10 @@ namespace SqlSugar
             ToSqlBefore();
             sql = QueryBuilder.ToSqlString();
             sql = QueryBuilder.ToCountSql(sql);
-            var result = Context.Ado.GetInt(sql, QueryBuilder.Parameters.ToArray());
-            return result;
+            using (ApplyQueryRouting())
+            {
+                return Context.Ado.GetInt(sql, QueryBuilder.Parameters.ToArray());
+            }
         }
         protected async Task<int> GetCountAsync()
         {
@@ -412,8 +414,10 @@ namespace SqlSugar
             ToSqlBefore();
             sql = QueryBuilder.ToSqlString();
             sql = QueryBuilder.ToCountSql(sql);
-            var result = Convert.ToInt32(await Context.Ado.GetScalarAsync(sql, QueryBuilder.Parameters.ToArray()));
-            return result;
+            using (ApplyQueryRouting())
+            {
+                return Convert.ToInt32(await Context.Ado.GetScalarAsync(sql, QueryBuilder.Parameters.ToArray()));
+            }
         }
         private void _CountEnd(MappingTableList expMapping)
         {
@@ -545,35 +549,29 @@ namespace SqlSugar
         #endregion
 
         #region Master Slave
-        private void RestChangeMasterQuery(bool isChangeQueryableMasterSlave)
+        private QueryRoutingScope ApplyQueryRouting()
         {
-            if (isChangeQueryableMasterSlave)
-                this.Context.Ado.IsDisableMasterSlaveSeparation = false;
+            return new QueryRoutingScope(Context.Ado, QueryBuilder.IsDisableMasterSlaveSeparation,
+                QueryBuilder.IsEnableMasterSlaveSeparation);
         }
-        private bool GetIsMasterQuery()
+
+        private struct QueryRoutingScope : IDisposable
         {
-            var isChangeQueryableMasterSlave =
-                                   this.QueryBuilder.IsDisableMasterSlaveSeparation == true &&
-                                   this.Context.Ado.IsDisableMasterSlaveSeparation == false &&
-                                   this.Context.Ado.Transaction == null;
-            if (isChangeQueryableMasterSlave)
-                this.Context.Ado.IsDisableMasterSlaveSeparation = true;
-            return isChangeQueryableMasterSlave;
-        }
-        private void RestChangeSlaveQuery(bool isChangeQueryableSlaveSlave)
-        {
-            if (isChangeQueryableSlaveSlave)
-                this.Context.Ado.IsDisableMasterSlaveSeparation = true;
-        }
-        private bool GetIsSlaveQuery()
-        {
-            var isChangeQueryableMasterSlave =
-                                   this.QueryBuilder.IsEnableMasterSlaveSeparation == true &&
-                                   this.Context.Ado.IsDisableMasterSlaveSeparation == true &&
-                                   this.Context.Ado.Transaction == null;
-            if (isChangeQueryableMasterSlave)
-                this.Context.Ado.IsDisableMasterSlaveSeparation = false;
-            return isChangeQueryableMasterSlave;
+            private readonly IAdo ado;
+            private readonly bool previous;
+
+            public QueryRoutingScope(IAdo ado, bool master, bool slave)
+            {
+                this.ado = ado;
+                previous = ado.IsDisableMasterSlaveSeparation;
+                if ((master || slave) && ado.Transaction == null)
+                    ado.IsDisableMasterSlaveSeparation = master;
+            }
+
+            public void Dispose()
+            {
+                ado.IsDisableMasterSlaveSeparation = previous;
+            }
         }
         #endregion
 
@@ -1937,48 +1935,46 @@ namespace SqlSugar
             List<TResult> result;
             var isComplexModel = QueryBuilder.IsComplexModel(sqlObj.Key);
             var entityType = typeof(TResult);
-            bool isChangeQueryableSlave = GetIsSlaveQuery();
-            bool isChangeQueryableMasterSlave = GetIsMasterQuery();
-            string sqlString = sqlObj.Key;
-            SugarParameter[] parameters = sqlObj.Value.ToArray();
-            var dataReader = this.Db.GetDataReader(sqlString, parameters);
-            this.Db.GetDataBefore(sqlString, parameters);
-            if (entityType.IsInterface)
+            using (ApplyQueryRouting())
             {
-                result = GetData<TResult>(isComplexModel, this.QueryBuilder.AsType, dataReader);
+                string sqlString = sqlObj.Key;
+                SugarParameter[] parameters = sqlObj.Value.ToArray();
+                var dataReader = this.Db.GetDataReader(sqlString, parameters);
+                this.Db.GetDataBefore(sqlString, parameters);
+                if (entityType.IsInterface)
+                {
+                    result = GetData<TResult>(isComplexModel, this.QueryBuilder.AsType, dataReader);
+                }
+                else
+                {
+                    result = GetData<TResult>(isComplexModel, entityType, dataReader);
+                }
+                this.Db.GetDataAfter(sqlString, parameters);
+                return result;
             }
-            else
-            {
-                result = GetData<TResult>(isComplexModel, entityType, dataReader);
-            }
-            this.Db.GetDataAfter(sqlString, parameters);
-            RestChangeMasterQuery(isChangeQueryableMasterSlave);
-            RestChangeSlaveQuery(isChangeQueryableSlave);
-            return result;
         }
         protected async Task<List<TResult>> GetDataAsync<TResult>(KeyValuePair<string, List<SugarParameter>> sqlObj)
         {
             List<TResult> result;
             var isComplexModel = QueryBuilder.IsComplexModel(sqlObj.Key);
             var entityType = typeof(TResult);
-            bool isChangeQueryableSlave = GetIsSlaveQuery();
-            bool isChangeQueryableMasterSlave = GetIsMasterQuery();
-            string sqlString = sqlObj.Key;
-            SugarParameter[] parameters = sqlObj.Value.ToArray();
-            var dataReader = await this.Db.GetDataReaderAsync(sqlString, parameters);
-            this.Db.GetDataBefore(sqlString, parameters);
-            if (entityType.IsInterface)
+            using (ApplyQueryRouting())
             {
-                result =await GetDataAsync<TResult>(isComplexModel, this.QueryBuilder.AsType, dataReader);
+                string sqlString = sqlObj.Key;
+                SugarParameter[] parameters = sqlObj.Value.ToArray();
+                var dataReader = await this.Db.GetDataReaderAsync(sqlString, parameters);
+                this.Db.GetDataBefore(sqlString, parameters);
+                if (entityType.IsInterface)
+                {
+                    result =await GetDataAsync<TResult>(isComplexModel, this.QueryBuilder.AsType, dataReader);
+                }
+                else
+                {
+                    result = await GetDataAsync<TResult>(isComplexModel, entityType, dataReader);
+                }
+                this.Db.GetDataAfter(sqlString, parameters);
+                return result;
             }
-            else
-            {
-                result = await GetDataAsync<TResult>(isComplexModel, entityType, dataReader);
-            }
-            this.Db.GetDataAfter(sqlString, parameters);
-            RestChangeMasterQuery(isChangeQueryableMasterSlave);
-            RestChangeSlaveQuery(isChangeQueryableSlave);
-            return result;
         }
         private List<TResult> GetData<TResult>(bool isComplexModel, Type entityType, IDataReader dataReader)
         {
@@ -2264,6 +2260,8 @@ namespace SqlSugar
             result.QueryBuilder.WhereIndex = index;
             result.QueryBuilder.LambdaExpressions.ParameterIndex = QueryBuilder.LambdaExpressions.ParameterIndex++;
             result.QueryBuilder.LambdaExpressions.Index = QueryBuilder.LambdaExpressions.Index++;
+            result.QueryBuilder.IsDisableMasterSlaveSeparation = this.QueryBuilder.IsDisableMasterSlaveSeparation;
+            result.QueryBuilder.IsEnableMasterSlaveSeparation = this.QueryBuilder.IsEnableMasterSlaveSeparation;
             if (this.Context.CurrentConnectionConfig.DbType == DbType.Oracle)
             {
                 result.Select("MergeTable.*");
@@ -2290,6 +2288,8 @@ namespace SqlSugar
             result.QueryBuilder.WhereIndex = index;
             result.QueryBuilder.LambdaExpressions.ParameterIndex = QueryBuilder.LambdaExpressions.ParameterIndex++;
             result.QueryBuilder.LambdaExpressions.Index = QueryBuilder.LambdaExpressions.Index++;
+            result.QueryBuilder.IsDisableMasterSlaveSeparation = this.QueryBuilder.IsDisableMasterSlaveSeparation;
+            result.QueryBuilder.IsEnableMasterSlaveSeparation = this.QueryBuilder.IsEnableMasterSlaveSeparation;
             if (this.Context.CurrentConnectionConfig.DbType == DbType.Oracle)
             {
                 result.Select("MergeTable.*");
