@@ -158,6 +158,32 @@ namespace SqlSugar
                     }
                 }
             }
+            DisposeClosedReaderCommands();
+        }
+        private readonly List<KeyValuePair<IDataReader, IDbCommand>> _readerCommands = new List<KeyValuePair<IDataReader, IDbCommand>>();
+        /// <summary>
+        /// SqliteCommand.Dispose also closes its open reader, so the command can only be disposed after the reader is closed.
+        /// Until then it is kept here: SqliteConnection only has a weak reference to it and can't dispose it once it is collected.
+        /// </summary>
+        private void DisposeCommandAfterReader(IDataReader dataReader, IDbCommand command)
+        {
+            lock (_readerCommands)
+            {
+                DisposeClosedReaderCommands();
+                _readerCommands.Add(new KeyValuePair<IDataReader, IDbCommand>(dataReader, command));
+            }
+        }
+        private void DisposeClosedReaderCommands()
+        {
+            lock (_readerCommands)
+            {
+                _readerCommands.RemoveAll(it =>
+                {
+                    if (!it.Key.IsClosed) return false;
+                    it.Value.Dispose();
+                    return true;
+                });
+            }
         }
         public virtual void Dispose()
         {
@@ -175,6 +201,7 @@ namespace SqlSugar
                 this.Connection.Dispose();
             }
             this.Connection = null;
+            DisposeClosedReaderCommands();
 
             if (this.IsMasterSlaveSeparation)
             {
@@ -521,6 +548,8 @@ namespace SqlSugar
         }
         public virtual IDataReader GetDataReader(string sql, params SugarParameter[] parameters)
         {
+            DbCommand sqlCommand = null;
+            IDataReader sqlDataReader = null;
             try
             {
                 InitParameters(ref sql, parameters);
@@ -533,8 +562,8 @@ namespace SqlSugar
                 if (this.ProcessingEventStartingSQL != null)
                     ExecuteProcessingSQL(ref sql,ref parameters);
                 ExecuteBefore(sql, parameters);
-                IDbCommand sqlCommand = GetCommand(sql, parameters);
-                IDataReader sqlDataReader = sqlCommand.ExecuteReader(this.IsAutoClose() ? CommandBehavior.CloseConnection : CommandBehavior.Default);
+                sqlCommand = GetCommand(sql, parameters);
+                sqlDataReader = sqlCommand.ExecuteReader(this.IsAutoClose() ? CommandBehavior.CloseConnection : CommandBehavior.Default);
                 if (isSp)
                     DataReaderParameters = sqlCommand.Parameters;
                 if (this.IsClearParameters)
@@ -543,10 +572,21 @@ namespace SqlSugar
                 SetConnectionEnd(sql);
                 if (SugarCompatible.IsFramework || this.Context.CurrentConnectionConfig.DbType != DbType.Sqlite)
                     sqlCommand.Dispose();
+                else
+                    DisposeCommandAfterReader(sqlDataReader, sqlCommand);
                 return sqlDataReader;
             }
             catch (Exception ex)
             {
+                // The caller never received the reader. Release it before its command.
+                try
+                {
+                    sqlDataReader?.Dispose();
+                }
+                finally
+                {
+                    sqlCommand?.Dispose();
+                }
                 SugarCatch(ex, sql, parameters);
                 CommandType = CommandType.Text;
                 if (ErrorEvent != null)
@@ -674,6 +714,8 @@ namespace SqlSugar
         }
         public virtual async Task<IDataReader> GetDataReaderAsync(string sql, params SugarParameter[] parameters)
         {
+            DbCommand sqlCommand = null;
+            IDataReader sqlDataReader = null;
             try
             {
                 Async();
@@ -687,8 +729,7 @@ namespace SqlSugar
                 if (this.ProcessingEventStartingSQL != null)
                     ExecuteProcessingSQL(ref sql,ref parameters);
                 ExecuteBefore(sql, parameters);
-                var sqlCommand = IsOpenAsync ? await GetCommandAsync(sql, parameters) : GetCommand(sql, parameters);
-                DbDataReader sqlDataReader;
+                sqlCommand = IsOpenAsync ? await GetCommandAsync(sql, parameters) : GetCommand(sql, parameters);
                 if(this.CancellationToken==null)
                     sqlDataReader=await sqlCommand.ExecuteReaderAsync(this.IsAutoClose() ? CommandBehavior.CloseConnection : CommandBehavior.Default);
                 else
@@ -701,10 +742,21 @@ namespace SqlSugar
                 SetConnectionEnd(sql);
                 if (SugarCompatible.IsFramework || this.Context.CurrentConnectionConfig.DbType != DbType.Sqlite)
                     sqlCommand.Dispose();
+                else
+                    DisposeCommandAfterReader(sqlDataReader, sqlCommand);
                 return sqlDataReader;
             }
             catch (Exception ex)
             {
+                // The caller never received the reader. Release it before its command.
+                try
+                {
+                    sqlDataReader?.Dispose();
+                }
+                finally
+                {
+                    sqlCommand?.Dispose();
+                }
                 SugarCatch(ex, sql, parameters);
                 CommandType = CommandType.Text;
                 if (ErrorEvent != null)
