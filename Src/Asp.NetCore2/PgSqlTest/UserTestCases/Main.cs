@@ -46,6 +46,7 @@ namespace OrmTest
             UnitTestOneToOne.Init();
             Unitadfafafasd.Init();
             UnitSubToList.Init();
+            UnitDateTimeArray.Init();
             Unit001.Init();
             Bulk();
             CodeFirst();

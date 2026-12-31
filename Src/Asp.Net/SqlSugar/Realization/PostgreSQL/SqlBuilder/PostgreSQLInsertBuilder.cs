@@ -145,6 +145,7 @@ namespace SqlSugar
                     if (columnInfo.IsArray)
                     {
                         paramter.IsArray = true;
+                        paramter.ArrayColumnDataType = columnInfo.DataType;
                     }
                     this.Parameters.Add(paramter);
                     return parameterName;

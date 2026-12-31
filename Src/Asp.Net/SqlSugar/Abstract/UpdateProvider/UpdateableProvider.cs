@@ -767,6 +767,8 @@ namespace SqlSugar
             var p = new SugarParameter(parameterName, fieldValue);
             p.IsJson = isJson;
             p.IsArray = isArray;
+            if (isArray)
+                p.ArrayColumnDataType = columnInfo.DataType;
             UpdateBuilder.Parameters.Add(p);
             if (columnInfo?.UpdateServerTime == true)
             {

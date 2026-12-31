@@ -167,6 +167,30 @@ namespace SqlSugar
         {
             //    sqlParameter.Value = this.Context.Utilities.SerializeObject(sqlParameter.Value);
             var type = sqlParameter.Value.GetType();
+            if (type == typeof(DateTime[]) || type == typeof(DateTime?[]) || type == typeof(DBNull))
+            {
+                // A known column type or DbType decides first, so operator resolution does not
+                // depend on whether an element happens to have a time of day.
+                var columnType = parameter.ArrayColumnDataType?.Trim().ToLowerInvariant();
+                if (parameter.DbType == System.Data.DbType.DateTime || parameter.DbType == System.Data.DbType.DateTime2 ||
+                    (parameter.DbType != System.Data.DbType.Date &&
+                        (columnType == "timestamp[]" || columnType == "timestamp without time zone[]")))
+                {
+                    sqlParameter.NpgsqlDbType = NpgsqlDbType.Timestamp | NpgsqlDbType.Array;
+                    return;
+                }
+                if (parameter.DbType == System.Data.DbType.Date || columnType == "date[]")
+                {
+                    sqlParameter.NpgsqlDbType = NpgsqlDbType.Date | NpgsqlDbType.Array;
+                    return;
+                }
+                // Untyped values: never silently drop a time of day.
+                if (HasTimeOfDay(sqlParameter.Value))
+                {
+                    sqlParameter.NpgsqlDbType = NpgsqlDbType.Timestamp | NpgsqlDbType.Array;
+                    return;
+                }
+            }
             if (ArrayMapping.ContainsKey(type))
             {
                 sqlParameter.NpgsqlDbType = ArrayMapping[type] | NpgsqlDbType.Array;
@@ -180,6 +204,12 @@ namespace SqlSugar
             {
                 Check.Exception(true, sqlParameter.Value.GetType().Name + " No Support");
             }
+        }
+
+        private static bool HasTimeOfDay(object value)
+        {
+            return (value as DateTime[])?.Any(it => it.TimeOfDay != TimeSpan.Zero) == true ||
+                   (value as DateTime?[])?.Any(it => it?.TimeOfDay > TimeSpan.Zero) == true;
         }
 
         private static void DbNullParametrerArray(SugarParameter parameter, NpgsqlParameter sqlParameter)
