@@ -336,10 +336,10 @@ namespace SqlSugar
             }
         }
 
-        private static void NotIn(StringBuilder builder, List<SugarParameter> parameters, ConditionalModel item, string type, string temp, string parameterName)
+        private void NotIn(StringBuilder builder, List<SugarParameter> parameters, ConditionalModel item, string type, string temp, string parameterName)
         {
             if (item.FieldValue == null) item.FieldValue = string.Empty;
-            var inValue2 = ("(" + item.FieldValue.Split(',').ToJoinSqlInVals() + ")");
+            var inValue2 = ("(" + item.FieldValue.Split(',').ToJoinSqlInVals(this.Context?.CurrentConnectionConfig) + ")");
             if (item.CSharpTypeName.HasValue() && UtilMethods.IsNumber(item.CSharpTypeName))
             {
                 inValue2 = inValue2.Replace("'", "");
@@ -433,7 +433,7 @@ namespace SqlSugar
             string inValue1;
             if (item.CSharpTypeName.EqualCase("string") || item.CSharpTypeName == null)
             {
-                inValue1 = ("(" + inArray.Distinct().ToArray().ToJoinSqlInVals() + ")");
+                inValue1 = ("(" + inArray.Distinct().ToArray().ToJoinSqlInVals(this.Context?.CurrentConnectionConfig) + ")");
             }
             if (item.CSharpTypeName.EqualCase("bool") || item.CSharpTypeName.EqualCase("Boolean"))
             { 
@@ -450,11 +450,11 @@ namespace SqlSugar
             {
                 if (item.CSharpTypeName.EqualCase("nstring"))
                 {
-                    inValue1 = ("(" + inArray.Select(it => it == "" ? "null" : it).Distinct().ToArray().ToJoinSqlInValsByVarchar() + ")");
+                    inValue1 = ("(" + inArray.Select(it => it == "" ? "null" : it).Distinct().ToArray().ToJoinSqlInValsByVarchar(this.Context?.CurrentConnectionConfig) + ")");
                 }
                 else
                 {
-                    inValue1 = ("(" + inArray.Select(it => it == "" ? "null" : it).Distinct().ToArray().ToJoinSqlInVals() + ")");
+                    inValue1 = ("(" + inArray.Select(it => it == "" ? "null" : it).Distinct().ToArray().ToJoinSqlInVals(this.Context?.CurrentConnectionConfig) + ")");
                 }
             }
 

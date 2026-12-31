@@ -1783,11 +1783,11 @@ namespace SqlSugar
                             }
                             if (item.ParameterName.Substring(0, 1) == ":")
                             {
-                                sql = sql.Replace("@" + item.ParameterName.Substring(1), newValues.ToArray().ToJoinSqlInVals());
+                                sql = sql.Replace("@" + item.ParameterName.Substring(1), newValues.ToArray().ToJoinSqlInVals(this.Context?.CurrentConnectionConfig));
                             }
                             if (item.ParameterName.Substring(0, 1) != this.SqlParameterKeyWord && sql.ObjToString().Contains(this.SqlParameterKeyWord + item.ParameterName))
                             {
-                                sql = sql.Replace(this.SqlParameterKeyWord + item.ParameterName, newValues.ToArray().ToJoinSqlInVals());
+                                sql = sql.Replace(this.SqlParameterKeyWord + item.ParameterName, newValues.ToArray().ToJoinSqlInVals(this.Context?.CurrentConnectionConfig));
                             }
                             else if (item.Value!=null&&UtilMethods.IsNumberArray(item.Value.GetType()))
                             {
@@ -1800,7 +1800,7 @@ namespace SqlSugar
                             }
                             else
                             {
-                                sql = sql.Replace(item.ParameterName, newValues.ToArray().ToJoinSqlInVals());
+                                sql = sql.Replace(item.ParameterName, newValues.ToArray().ToJoinSqlInVals(this.Context?.CurrentConnectionConfig));
                             }
                             item.Value = DBNull.Value;
                         }

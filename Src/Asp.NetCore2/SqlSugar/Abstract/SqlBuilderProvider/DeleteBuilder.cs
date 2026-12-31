@@ -139,7 +139,7 @@ namespace SqlSugar
                 while (pageCount >= pageIndex)
                 {
                     var inValues = this.BigDataInValues.Skip((pageIndex - 1) * pageSize).Take(pageSize).ToList();
-                    batchDeleteSql.Append(sql+string.Format(WhereInTemplate,BigDataFiled,inValues.ToArray().ToJoinSqlInVals()));
+                    batchDeleteSql.Append(sql+string.Format(WhereInTemplate,BigDataFiled,inValues.ToArray().ToJoinSqlInVals(this.Context?.CurrentConnectionConfig)));
                     batchDeleteSql.Append(";");
                     pageIndex++;
                 }

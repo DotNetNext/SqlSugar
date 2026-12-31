@@ -48,6 +48,7 @@ namespace OrmTest
             UnitUpdateNavOneToOneFalse.Init();
             UnitCreateType.Init();
             UnitSubToList.Init();
+            UnitMySqlInBackslash.Init();
             UStorageable.Init();
             UFastest.Init();
             UNavigationProperties.Init();
